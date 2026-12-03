@@ -19,3 +19,9 @@ Small local reference benchmark: 13.16 ms median, 19.34 ms p95, 30 samples after
 Nothing pushed publicly, published to npm or announced. The user has authorized making the finished repository public on SohailKhan0525 after verification.
 
 Additional details: [data-format version and evidence](release-evidence.json), [trust boundary](scope.md), [research refresh](research-refresh.md).
+
+## Private GitHub verification
+
+Run [#2](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47185897856), commit `9d0cd04fae2f11e485fe59128e6edbf85fb70fbc`: all 59 tests and installed-package smoke checks passed in all nine jobs. No skips were reported. Each platform ran Node 22.23.5, 24.23.0, and 26.14.0 on Linux x64, Windows x64, and macOS arm64. Run #1 caught a macOS/Node 26 log-truncation failure; #2 includes the worker log-flush fix.
+
+This was a dev artifact, not the release artifact. The Windows tarballs shared one SHA-512 integrity value; the Linux and macOS tarballs shared a different one. The next run checks whether normalizing Git checkout line endings removes that difference. The next source also adds a cancellation cleanup test and 32 independently enumerated scheduler tapes; those additions passed a 61-test local Linux run. One exact 1.0 tarball still needs verification on each supported platform.

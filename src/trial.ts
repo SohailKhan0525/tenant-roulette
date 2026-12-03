@@ -63,11 +63,14 @@ export async function runTrial(scenario:ScenarioSpec, world:World, limits:RunLim
     drain:'not-run',dispose:'not-run',findings:[],decisions:[],started:0,settled:0,
     events:bus.events,responses,ingress:bus.ingress};
   let fixture:Fixture|undefined;
+  let acquisition:Promise<Fixture>|undefined;
   const localAbort=new AbortController();
   const trialSignal=AbortSignal.any([signal,localAbort.signal]);
   try {
-    fixture=await bound(()=>scenario.createFixture({world,signal:trialSignal,observations:bus.observations}),
-      timeLeft()-limits.disposeTimeoutMs,trialSignal);
+    fixture=await bound(()=>{
+      acquisition=Promise.resolve(scenario.createFixture({world,signal:trialSignal,observations:bus.observations}));
+      return acquisition;
+    },timeLeft()-limits.disposeTimeoutMs,trialSignal);
     const live=fixture;
     if (requiredAdapter && !equalJson(live.adapter,requiredAdapter) ||
         !live.adapter || typeof live.adapter.id!=='string' ||
@@ -152,8 +155,14 @@ export async function runTrial(scenario:ScenarioSpec, world:World, limits:RunLim
       if(remaining>0) try{await bound(()=>retainBeforeDispose({...result,status:'violation',dispose:'unknown'}),remaining);}
       catch{/* Missing checkpoint does not change the local adjudication. */}
     }
+    localAbort.abort();
+    if (!fixture && acquisition) {
+      // A cooperative factory can still hand back a fixture after it loses the
+      // acquisition race. Never invoke that fixture; give it one chance to clean up.
+      // Cleanup is best effort and cannot upgrade the already incomplete result.
+      void acquisition.then(late=>bound(()=>late.dispose(),limits.disposeTimeoutMs)).catch(()=>{});
+    }
     if (fixture) {
-      localAbort.abort();
       const owned=fixture;
       try {
         await bound(()=>owned.dispose(),Math.min(limits.disposeTimeoutMs,timeLeft()));
