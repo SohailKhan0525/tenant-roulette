@@ -1,0 +1,50 @@
+{
+  "name": "@unhinged-labs/tenant-roulette",
+  "version": "0.0.0-dev.2",
+  "description": "Bounded defensive tenant-isolation regression testing for controlled Node.js fixtures",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": "^22.0.0 || ^24.0.0 || ^26.0.0"
+  },
+  "packageManager": "pnpm@11.25.0",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./node-http": {
+      "types": "./dist/node-http.d.ts",
+      "import": "./dist/node-http.js"
+    },
+    "./schemas/report": "./schemas/report.schema.json",
+    "./schemas/witness": "./schemas/witness.schema.json",
+    "./schemas/manifest": "./schemas/manifest.schema.json",
+    "./schemas/controlled-sink-state": "./schemas/controlled-sink-state.schema.json",
+    "./fixtures": {
+      "types": "./dist/fixtures.d.ts",
+      "import": "./dist/fixtures.js"
+    }
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "schemas",
+    "examples"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "pnpm build && node --test test/*.test.mjs",
+    "bench": "pnpm build && node bench/reference.mjs",
+    "release:prepare": "pnpm test && node scripts/consumer-check.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "typescript": "5.9.3"
+  },
+  "bin": {
+    "tenant-roulette": "./dist/cli.js"
+  }
+}

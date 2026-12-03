@@ -1,0 +1,82 @@
+{
+  "version": "0.0.0-dev.2",
+  "readiness": "not-release-ready",
+  "bytes": 176080,
+  "sha256": "ff7f6d2e4048298dfdad078820c83510b4c3ac8cb8515fca3f5556415c0ef28b",
+  "sha512": "sha512-g+2oGQ3oARi9rnSkhjwOykPZ2N1fDs2f7DUj0a8a8896EnU8ecpERbuJ+Zflq3fx1R4LS5vtMX3ovdL2jkQL4w==",
+  "benchmark": {
+    "medianMs": 13.160955000000001,
+    "p95Ms": 19.339992999999993,
+    "work": {
+      "trials": 6,
+      "observedOperations": 12,
+      "observedReceipts": 24,
+      "completedSchedules": 2
+    }
+  },
+  "gates": [
+    {
+      "id": "linux",
+      "requirement": "Linux matrix",
+      "status": "passed",
+      "command": "node --test test/*.test.mjs",
+      "result": "59/59 on Node 22.23.5, 24.22.3, and 26.14.0 on Linux x64."
+    },
+    {
+      "id": "other-platforms",
+      "requirement": "macOS and Windows check and packaging jobs",
+      "status": "blocked",
+      "command": null,
+      "result": "Nine jobs configured; non-Linux GitHub-hosted jobs have not run."
+    },
+    {
+      "id": "packed-consumer",
+      "requirement": "Exact tarball install and installed example",
+      "status": "passed",
+      "command": "node scripts/consumer-check.mjs",
+      "result": "80 files; offline install with scripts off; ESM, CJS dynamic import, types, schemas and CLI checked."
+    },
+    {
+      "id": "fresh-trials",
+      "requirement": "Fresh supervised process per trial",
+      "status": "passed",
+      "command": "node --test test/isolated-trial.test.mjs",
+      "result": "Linux verified new module state per trial, wrong source not dispatched, watchdog and cancellation."
+    },
+    {
+      "id": "synthetic-regression",
+      "requirement": "Owner-approved synthetic regression replacing known-vulnerability historical comparison",
+      "status": "passed",
+      "command": "node --test test/profile-calibration.test.mjs test/replay-e2e.test.mjs test/isolated-trial.test.mjs",
+      "result": "Independent synthetic signal, separate calibration findings, no false clean, witness replay and retained checkpoint. No historical exploit attempted."
+    },
+    {
+      "id": "checkpoint",
+      "requirement": "Bounded pre-disposal checkpoint recovery",
+      "status": "passed",
+      "command": "node --test test/isolated-trial.test.mjs",
+      "result": "Supervisor independently re-runs the classifier on retained facts; a verified over-budget synthetic action is still visible when disposal hangs."
+    },
+    {
+      "id": "ipc-coverage",
+      "requirement": "Complete evidence streaming and resource lifecycle audit",
+      "status": "blocked",
+      "command": null,
+      "result": "Validated pre-disposal checkpoint and final response only; data not sent in time cannot be recovered. Full IPC adversarial/property tests, cleanup audit and broader evidence coverage still required."
+    },
+    {
+      "id": "integration",
+      "requirement": "Maintained application integration",
+      "status": "blocked",
+      "command": null,
+      "result": "Only independently inspected synthetic local direct/HTTP fixtures."
+    },
+    {
+      "id": "release",
+      "requirement": "Public GitHub and npm release",
+      "status": "blocked",
+      "command": null,
+      "result": "1.0 gates not met, and exact npm package publication approval still outstanding."
+    }
+  ]
+}

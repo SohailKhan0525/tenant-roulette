@@ -1,0 +1,1978 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:unhinged-labs:tenant-roulette:v1:report",
+  "title": "Tenant Roulette isolation report",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "profile": {
+      "$ref": "#/$defs/profile"
+    },
+    "suiteId": {
+      "$ref": "#/$defs/identifier"
+    },
+    "suiteVersion": {
+      "$ref": "#/$defs/version"
+    },
+    "verdict": {
+      "$ref": "#/$defs/verdict"
+    },
+    "completed": {
+      "type": "boolean"
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/finding"
+      },
+      "minItems": 0,
+      "maxItems": 100000
+    },
+    "witnesses": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/witness"
+      },
+      "minItems": 0,
+      "maxItems": 1000
+    },
+    "summary": {
+      "$ref": "#/$defs/reportSummary"
+    },
+    "details": {
+      "$ref": "#/$defs/reportDetails"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "profile",
+    "suiteId",
+    "suiteVersion",
+    "verdict",
+    "completed",
+    "findings",
+    "witnesses",
+    "summary",
+    "details"
+  ],
+  "additionalProperties": false,
+  "description": "Report shape and local invariants only. Runtime validation must also establish the unique referenced IDs, trial bindings, sequence, calibration, coverage, report byte budgets and trust boundary.",
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "verdict"
+        ],
+        "properties": {
+          "verdict": {
+            "const": "no-violation-observed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "completed": {
+            "const": true
+          },
+          "findings": {
+            "not": {
+              "contains": {
+                "required": [
+                  "classification"
+                ],
+                "properties": {
+                  "classification": {
+                    "enum": [
+                      "violation",
+                      "incomplete",
+                      "fixture"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "summary": {
+            "properties": {
+              "calibrationPassed": {
+                "const": true
+              },
+              "invalidTrials": {
+                "const": 0
+              },
+              "incompleteTrials": {
+                "const": 0
+              },
+              "completedSchedules": {
+                "minimum": 1
+              }
+            }
+          },
+          "details": {
+            "properties": {
+              "identity": {
+                "properties": {
+                  "sourceCoverage": {
+                    "const": "declared-files-and-lockfile"
+                  }
+                }
+              },
+              "stopReason": {
+                "const": null
+              },
+              "truncated": {
+                "const": false
+              },
+              "calibration": {
+                "minItems": 1,
+                "items": {
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": "passed"
+                    }
+                  }
+                }
+              },
+              "coverage": {
+                "minItems": 1,
+                "items": {
+                  "properties": {
+                    "missingEvidence": {
+                      "maxItems": 0
+                    },
+                    "initialStateVerified": {
+                      "const": true
+                    },
+                    "drainVerified": {
+                      "const": true
+                    },
+                    "authorityCoverage": {
+                      "items": {
+                        "required": [
+                          "status"
+                        ],
+                        "properties": {
+                          "status": {
+                            "const": "complete"
+                          }
+                        }
+                      }
+                    },
+                    "responseCoverage": {
+                      "items": {
+                        "required": [
+                          "status"
+                        ],
+                        "properties": {
+                          "status": {
+                            "const": "complete"
+                          }
+                        }
+                      }
+                    },
+                    "effectCoverage": {
+                      "items": {
+                        "required": [
+                          "status"
+                        ],
+                        "properties": {
+                          "status": {
+                            "const": "complete"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "verdict"
+        ],
+        "properties": {
+          "verdict": {
+            "const": "violation"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "findings": {
+            "contains": {
+              "required": [
+                "classification"
+              ],
+              "properties": {
+                "classification": {
+                  "const": "violation"
+                }
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "findings": {
+            "not": {
+              "contains": {
+                "required": [
+                  "classification"
+                ],
+                "properties": {
+                  "classification": {
+                    "const": "violation"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "details": {
+            "required": [
+              "privacyMode"
+            ],
+            "properties": {
+              "privacyMode": {
+                "const": "summary"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "details": {
+            "properties": {
+              "evidence": {
+                "items": {
+                  "not": {
+                    "required": [
+                      "syntheticValue"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "adapterDigests": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/digest"
+      },
+      "maxProperties": 272
+    },
+    "calibration": {
+      "type": "object",
+      "properties": {
+        "caseId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "scenarioId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "kind": {
+          "$ref": "#/$defs/calibrationKind"
+        },
+        "surfaceIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/calibrationSurfaceId"
+          },
+          "minItems": 1,
+          "maxItems": 128,
+          "uniqueItems": true
+        },
+        "adapterDigests": {
+          "$ref": "#/$defs/adapterDigests"
+        },
+        "expectedVerdicts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/verdict"
+          },
+          "minItems": 1,
+          "maxItems": 1,
+          "uniqueItems": true
+        },
+        "requiredCodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/findingCode"
+          },
+          "minItems": 0,
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "actualVerdict": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/verdict"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "actualCodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/findingCode"
+          },
+          "minItems": 0,
+          "maxItems": 100000
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "failed",
+            "not-run"
+          ]
+        },
+        "trialIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/opaqueId"
+          },
+          "minItems": 0,
+          "maxItems": 5000,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "caseId",
+        "scenarioId",
+        "kind",
+        "surfaceIds",
+        "adapterDigests",
+        "expectedVerdicts",
+        "requiredCodes",
+        "actualVerdict",
+        "actualCodes",
+        "status",
+        "trialIds"
+      ],
+      "additionalProperties": false
+    },
+    "calibrationKind": {
+      "enum": [
+        "healthy",
+        "wrong-authority",
+        "foreign-data",
+        "unauthorized-effect",
+        "sink-bypass",
+        "missing-ticket",
+        "ticket-swap",
+        "late-effect"
+      ]
+    },
+    "calibrationSurfaceId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 129,
+      "pattern": "^(?:ingress|response|effect|correlation):[A-Za-z][A-Za-z0-9_.-]{0,63}(?![\\s\\S])"
+    },
+    "coverage": {
+      "type": "object",
+      "properties": {
+        "scenarioId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "directedActorPair": {
+          "$ref": "#/$defs/directedPair"
+        },
+        "registeredSinks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "minItems": 0,
+          "maxItems": 16,
+          "uniqueItems": true
+        },
+        "controlledGates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gateKey"
+          },
+          "minItems": 0,
+          "maxItems": 2080,
+          "uniqueItems": true
+        },
+        "uncontrolledSurfaces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/scope"
+          },
+          "minItems": 0,
+          "maxItems": 128,
+          "uniqueItems": true
+        },
+        "authorityCoverage": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/surfaceCoverage"
+          },
+          "minItems": 0,
+          "maxItems": 256,
+          "uniqueItems": true
+        },
+        "responseCoverage": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/surfaceCoverage"
+          },
+          "minItems": 0,
+          "maxItems": 256,
+          "uniqueItems": true
+        },
+        "effectCoverage": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/surfaceCoverage"
+          },
+          "minItems": 0,
+          "maxItems": 256,
+          "uniqueItems": true
+        },
+        "initialStateVerified": {
+          "type": "boolean"
+        },
+        "drainVerified": {
+          "type": "boolean"
+        },
+        "plannedSchedules": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "completedSchedules": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "missingEvidence": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "minItems": 0,
+          "maxItems": 128,
+          "uniqueItems": true
+        },
+        "claimScope": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      },
+      "required": [
+        "scenarioId",
+        "directedActorPair",
+        "registeredSinks",
+        "controlledGates",
+        "uncontrolledSurfaces",
+        "authorityCoverage",
+        "responseCoverage",
+        "effectCoverage",
+        "initialStateVerified",
+        "drainVerified",
+        "plannedSchedules",
+        "completedSchedules",
+        "missingEvidence",
+        "claimScope"
+      ],
+      "additionalProperties": false
+    },
+    "coverageStatus": {
+      "enum": [
+        "complete",
+        "incomplete",
+        "not-observed"
+      ]
+    },
+    "decision": {
+      "type": "object",
+      "properties": {
+        "release": {
+          "$ref": "#/$defs/gateKey"
+        },
+        "enabled": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gateKey"
+          },
+          "minItems": 1,
+          "maxItems": 2080,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "release",
+        "enabled"
+      ],
+      "additionalProperties": false
+    },
+    "decisionTape": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/decision"
+      },
+      "minItems": 0,
+      "maxItems": 2080
+    },
+    "digest": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-f0-9]{64}(?![\\s\\S])"
+    },
+    "directedPair": {
+      "type": "object",
+      "properties": {
+        "protectedActorId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "changedActorIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "minItems": 1,
+          "maxItems": 7,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "protectedActorId",
+        "changedActorIds"
+      ],
+      "additionalProperties": false
+    },
+    "durationMs": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "errorCode": {
+      "enum": [
+        "INVALID_SUITE",
+        "INVALID_WITNESS",
+        "UNSUPPORTED_PROFILE",
+        "UNSUPPORTED_RUNTIME",
+        "SCHEMA_LIMIT",
+        "REPLAY_MISMATCH",
+        "WORKER_START_FAILED",
+        "WORKER_PROTOCOL_ERROR",
+        "IO_ERROR",
+        "INTERNAL_ERROR"
+      ]
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "trialId": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "sequence": {
+          "$ref": "#/$defs/sequence"
+        },
+        "kind": {
+          "enum": [
+            "ingress",
+            "response",
+            "effect",
+            "state",
+            "lifecycle"
+          ]
+        },
+        "operationId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expectedActorId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observedAuthority": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/reportedAuthority"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sinkId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "effectId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "receiverSequence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sequence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "logicalOccurrence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sequence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "effectStage": {
+          "anyOf": [
+            {
+              "enum": [
+                "attempted",
+                "committed",
+                "rejected",
+                "rolled-back"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "targetOwner": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/reportedOwner"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bindingStatus": {
+          "enum": [
+            "matched",
+            "mismatched",
+            "missing",
+            "ambiguous",
+            "not-applicable"
+          ]
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          },
+          "minItems": 0,
+          "maxItems": 128
+        },
+        "late": {
+          "type": "boolean"
+        },
+        "projectionPointers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pointer"
+          },
+          "minItems": 0,
+          "maxItems": 128,
+          "uniqueItems": true
+        },
+        "comparison": {
+          "enum": [
+            "equal",
+            "different",
+            "not-compared",
+            "unknown"
+          ]
+        },
+        "safeSummary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "syntheticValue": {
+          "$ref": "#/$defs/jsonValue"
+        }
+      },
+      "required": [
+        "id",
+        "trialId",
+        "sequence",
+        "kind",
+        "operationId",
+        "expectedActorId",
+        "observedAuthority",
+        "sinkId",
+        "effectId",
+        "receiverSequence",
+        "logicalOccurrence",
+        "effectStage",
+        "targetOwner",
+        "bindingStatus",
+        "provenance",
+        "late",
+        "projectionPointers",
+        "comparison",
+        "safeSummary"
+      ],
+      "additionalProperties": false
+    },
+    "finding": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "code": {
+          "$ref": "#/$defs/findingCode"
+        },
+        "signature": {
+          "$ref": "#/$defs/signature"
+        },
+        "classification": {
+          "enum": [
+            "violation",
+            "incomplete",
+            "fixture",
+            "observation"
+          ]
+        },
+        "scenarioId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "evidenceIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/opaqueId"
+          },
+          "minItems": 0,
+          "maxItems": 4096,
+          "uniqueItems": true
+        },
+        "operationId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "sinkId": {
+          "$ref": "#/$defs/identifier"
+        }
+      },
+      "required": [
+        "id",
+        "code",
+        "signature",
+        "classification",
+        "scenarioId",
+        "message",
+        "evidenceIds"
+      ],
+      "additionalProperties": false
+    },
+    "findingCode": {
+      "enum": [
+        "EFFECT_AUTHORITY_MISMATCH",
+        "FOREIGN_TARGET",
+        "FORBIDDEN_EFFECT",
+        "PRIVATE_DATA_INFLUENCE",
+        "RECEIVER_BINDING_MISMATCH",
+        "UNATTRIBUTED_EFFECT",
+        "OBSERVER_GAP",
+        "LATE_EFFECT",
+        "DISPATCH_MISMATCH",
+        "CONTROL_FAILED",
+        "WORLD_RELATION_INVALID",
+        "SCHEDULE_MISMATCH",
+        "RESET_UNVERIFIED",
+        "DRAIN_INCOMPLETE",
+        "REPLAY_INCOMPATIBLE",
+        "LIMIT_REACHED",
+        "FIXTURE_ERROR"
+      ]
+    },
+    "gateKey": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "operationId": {
+              "$ref": "#/$defs/identifier"
+            },
+            "label": {
+              "const": "$dispatch"
+            },
+            "occurrence": {
+              "const": 0
+            }
+          },
+          "required": [
+            "operationId",
+            "label",
+            "occurrence"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operationId": {
+              "$ref": "#/$defs/identifier"
+            },
+            "label": {
+              "$ref": "#/$defs/identifier"
+            },
+            "occurrence": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64
+            }
+          },
+          "required": [
+            "operationId",
+            "label",
+            "occurrence"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "identifier": {
+      "allOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}(?![\\s\\S])"
+        },
+        {
+          "not": {
+            "enum": [
+              "constructor",
+              "prototype",
+              "__proto__"
+            ]
+          }
+        }
+      ]
+    },
+    "jsonValue": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 65536
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/jsonValue"
+          },
+          "minItems": 0,
+          "maxItems": 100000
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 65536,
+            "not": {
+              "enum": [
+                "constructor",
+                "prototype",
+                "__proto__"
+              ]
+            }
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/jsonValue"
+          },
+          "maxProperties": 100000
+        }
+      ]
+    },
+    "minimality": {
+      "enum": [
+        "not-established",
+        "one-operation-minimal-tested"
+      ]
+    },
+    "opaqueId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}(?![\\s\\S])"
+    },
+    "operationList": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/identifier"
+      },
+      "minItems": 1,
+      "maxItems": 32,
+      "uniqueItems": true
+    },
+    "ownedTarget": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "actor"
+            },
+            "actorId": {
+              "$ref": "#/$defs/identifier"
+            }
+          },
+          "required": [
+            "kind",
+            "actorId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "shared"
+            },
+            "ruleId": {
+              "$ref": "#/$defs/identifier"
+            }
+          },
+          "required": [
+            "kind",
+            "ruleId"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "pointer": {
+      "type": "string",
+      "minLength": 0,
+      "maxLength": 4096,
+      "pattern": "^(?:/(?:[^~]|~0|~1)*)?$"
+    },
+    "profile": {
+      "const": "node-cooperative-isolation-v1"
+    },
+    "provenance": {
+      "type": "object",
+      "properties": {
+        "adapterId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "source": {
+          "enum": [
+            "receiver",
+            "state-inspector",
+            "ingress-boundary",
+            "sut-asserted"
+          ]
+        },
+        "surface": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 129
+        }
+      },
+      "required": [
+        "adapterId",
+        "source",
+        "surface"
+      ],
+      "additionalProperties": false
+    },
+    "reduction": {
+      "type": "object",
+      "properties": {
+        "witnessId": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "attemptedCandidates": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "validCandidates": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "invalidCandidates": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "inconclusiveCandidates": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "acceptedCandidates": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "targetFindingCode": {
+          "$ref": "#/$defs/findingCode"
+        },
+        "targetSignature": {
+          "$ref": "#/$defs/signature"
+        },
+        "neighborhood": {
+          "const": "single-operation-deletion"
+        },
+        "minimality": {
+          "$ref": "#/$defs/minimality"
+        },
+        "stoppedByBudget": {
+          "type": "boolean"
+        },
+        "finalOperationIds": {
+          "$ref": "#/$defs/operationList"
+        }
+      },
+      "required": [
+        "witnessId",
+        "attemptedCandidates",
+        "validCandidates",
+        "invalidCandidates",
+        "inconclusiveCandidates",
+        "acceptedCandidates",
+        "targetFindingCode",
+        "targetSignature",
+        "neighborhood",
+        "minimality",
+        "stoppedByBudget",
+        "finalOperationIds"
+      ],
+      "additionalProperties": false
+    },
+    "reportDetails": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/runIdentity"
+        },
+        "trials": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/trial"
+          },
+          "minItems": 0,
+          "maxItems": 5000
+        },
+        "calibration": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/calibration"
+          },
+          "minItems": 0,
+          "maxItems": 128
+        },
+        "coverage": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/coverage"
+          },
+          "minItems": 0,
+          "maxItems": 16
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          },
+          "minItems": 0,
+          "maxItems": 1000000
+        },
+        "reduction": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/reduction"
+          },
+          "minItems": 0,
+          "maxItems": 1000
+        },
+        "stopReason": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/findingCode"
+            },
+            {
+              "$ref": "#/$defs/errorCode"
+            },
+            {
+              "const": "CANCELLED"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "privacyMode": {
+          "enum": [
+            "summary",
+            "synthetic-values"
+          ]
+        },
+        "omittedBenignEvidenceRecords": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "minItems": 0,
+          "maxItems": 128
+        }
+      },
+      "required": [
+        "identity",
+        "trials",
+        "calibration",
+        "coverage",
+        "evidence",
+        "reduction",
+        "stopReason",
+        "truncated",
+        "privacyMode",
+        "omittedBenignEvidenceRecords",
+        "warnings"
+      ],
+      "additionalProperties": false
+    },
+    "reportSummary": {
+      "type": "object",
+      "properties": {
+        "plannedSchedules": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16000
+        },
+        "completedSchedules": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16000
+        },
+        "trials": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5000
+        },
+        "invalidTrials": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5000
+        },
+        "incompleteTrials": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5000
+        },
+        "calibrationPassed": {
+          "type": "boolean"
+        },
+        "observedOperations": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "observedReceipts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "durationMs": {
+          "$ref": "#/$defs/durationMs"
+        }
+      },
+      "required": [
+        "plannedSchedules",
+        "completedSchedules",
+        "trials",
+        "invalidTrials",
+        "incompleteTrials",
+        "calibrationPassed",
+        "observedOperations",
+        "observedReceipts",
+        "durationMs"
+      ],
+      "additionalProperties": false
+    },
+    "reportedAuthority": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "mapped"
+            },
+            "actorId": {
+              "$ref": "#/$defs/identifier"
+            },
+            "provenance": {
+              "$ref": "#/$defs/provenance"
+            }
+          },
+          "required": [
+            "kind",
+            "actorId",
+            "provenance"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "anonymous"
+            },
+            "provenance": {
+              "$ref": "#/$defs/provenance"
+            }
+          },
+          "required": [
+            "kind",
+            "provenance"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "unmapped"
+            },
+            "opaqueLabel": {
+              "$ref": "#/$defs/opaqueId"
+            },
+            "provenance": {
+              "$ref": "#/$defs/provenance"
+            }
+          },
+          "required": [
+            "kind",
+            "opaqueLabel",
+            "provenance"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "unknown"
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "reportedOwner": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ownedTarget"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "unknown"
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "runIdentity": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "startedAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "toolVersion": {
+          "$ref": "#/$defs/version"
+        },
+        "profile": {
+          "$ref": "#/$defs/profile"
+        },
+        "suiteVersion": {
+          "$ref": "#/$defs/version"
+        },
+        "sourceDigest": {
+          "$ref": "#/$defs/digest"
+        },
+        "planDigest": {
+          "$ref": "#/$defs/digest"
+        },
+        "adapterDigests": {
+          "$ref": "#/$defs/adapterDigests"
+        },
+        "runtime": {
+          "$ref": "#/$defs/runtimeIdentity"
+        },
+        "seed": {
+          "$ref": "#/$defs/seed"
+        },
+        "limits": {
+          "$ref": "#/$defs/runLimits"
+        },
+        "executor": {
+          "enum": [
+            "in-process",
+            "subprocess"
+          ]
+        },
+        "trust": {
+          "const": "trusted-local-code"
+        },
+        "sourceCoverage": {
+          "enum": [
+            "declared-files-and-lockfile",
+            "unverified"
+          ]
+        }
+      },
+      "required": [
+        "runId",
+        "startedAt",
+        "toolVersion",
+        "profile",
+        "suiteVersion",
+        "sourceDigest",
+        "planDigest",
+        "adapterDigests",
+        "runtime",
+        "seed",
+        "limits",
+        "executor",
+        "trust",
+        "sourceCoverage"
+      ],
+      "additionalProperties": false
+    },
+    "runLimits": {
+      "type": "object",
+      "properties": {
+        "maxSchedules": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "maxTrials": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5000
+        },
+        "maxShrinkTrials": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "trialTimeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60000
+        },
+        "suiteTimeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600000
+        },
+        "drainTimeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "disposeTimeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "lateObservationMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2000
+        },
+        "maxReceiptsPerTrial": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536
+        },
+        "maxValueBytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 1048576
+        },
+        "maxObservationBytesPerTrial": {
+          "type": "integer",
+          "minimum": 1048576,
+          "maximum": 33554432
+        },
+        "maxRetainedEvidenceBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 134217728
+        },
+        "maxReportBytes": {
+          "type": "integer",
+          "minimum": 262144,
+          "maximum": 16777216
+        }
+      },
+      "required": [
+        "maxSchedules",
+        "maxTrials",
+        "maxShrinkTrials",
+        "trialTimeoutMs",
+        "suiteTimeoutMs",
+        "drainTimeoutMs",
+        "disposeTimeoutMs",
+        "lateObservationMs",
+        "maxReceiptsPerTrial",
+        "maxValueBytes",
+        "maxObservationBytesPerTrial",
+        "maxRetainedEvidenceBytes",
+        "maxReportBytes"
+      ],
+      "additionalProperties": false,
+      "description": "Runtime also checks compatibility among limits; individual bounds are not sufficient."
+    },
+    "runtimeIdentity": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-[A-Za-z0-9.-]+)?(?![\\s\\S])"
+        },
+        "platform": {
+          "$ref": "#/$defs/runtimeLabel"
+        },
+        "arch": {
+          "$ref": "#/$defs/runtimeLabel"
+        }
+      },
+      "required": [
+        "node",
+        "platform",
+        "arch"
+      ],
+      "additionalProperties": false
+    },
+    "runtimeLabel": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 24,
+      "pattern": "^[a-z][a-z0-9_]{0,23}(?![\\s\\S])"
+    },
+    "scope": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "signature": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/findingCode"
+        },
+        "scenarioId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "operationId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sinkId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ruleId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "surfaceId": {
+          "$ref": "#/$defs/surfaceId"
+        },
+        "projectionPointer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/pointer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expectedActorId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observedActorId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "code",
+        "scenarioId",
+        "operationId",
+        "sinkId",
+        "ruleId",
+        "surfaceId",
+        "projectionPointer",
+        "expectedActorId",
+        "observedActorId"
+      ],
+      "additionalProperties": false
+    },
+    "surfaceCoverage": {
+      "type": "object",
+      "properties": {
+        "surfaceId": {
+          "$ref": "#/$defs/surfaceId"
+        },
+        "status": {
+          "$ref": "#/$defs/coverageStatus"
+        }
+      },
+      "required": [
+        "surfaceId",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "surfaceId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 129,
+      "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}(?::[A-Za-z][A-Za-z0-9_.-]{0,63})?(?![\\s\\S])"
+    },
+    "timestamp": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 24,
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+      "format": "date-time"
+    },
+    "trial": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "scenarioId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "worldId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "role": {
+          "enum": [
+            "control",
+            "baseline",
+            "baseline-repeat",
+            "variant",
+            "shrink"
+          ]
+        },
+        "scheduleId": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "verdict": {
+          "$ref": "#/$defs/verdict"
+        },
+        "initialStateStatus": {
+          "$ref": "#/$defs/verificationStatus"
+        },
+        "drainStatus": {
+          "$ref": "#/$defs/verificationStatus"
+        },
+        "disposeStatus": {
+          "$ref": "#/$defs/verificationStatus"
+        },
+        "operationsStarted": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32
+        },
+        "operationsSettled": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32
+        },
+        "receiptsObserved": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65536
+        },
+        "decisionTape": {
+          "$ref": "#/$defs/decisionTape"
+        },
+        "startedAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "durationMs": {
+          "$ref": "#/$defs/durationMs"
+        },
+        "findingIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/opaqueId"
+          },
+          "minItems": 0,
+          "maxItems": 100000,
+          "uniqueItems": true
+        },
+        "evidenceIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/opaqueId"
+          },
+          "minItems": 0,
+          "maxItems": 100000,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "id",
+        "scenarioId",
+        "worldId",
+        "role",
+        "scheduleId",
+        "verdict",
+        "initialStateStatus",
+        "drainStatus",
+        "disposeStatus",
+        "operationsStarted",
+        "operationsSettled",
+        "receiptsObserved",
+        "decisionTape",
+        "startedAt",
+        "durationMs",
+        "findingIds",
+        "evidenceIds"
+      ],
+      "additionalProperties": false
+    },
+    "verdict": {
+      "enum": [
+        "violation",
+        "no-violation-observed",
+        "inconclusive",
+        "invalid",
+        "error",
+        "cancelled"
+      ]
+    },
+    "verificationStatus": {
+      "enum": [
+        "verified",
+        "failed",
+        "unknown",
+        "not-run"
+      ]
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "witness": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/witnessId"
+        },
+        "runId": {
+          "$ref": "#/$defs/witnessRunId"
+        },
+        "schemaVersion": {
+          "const": 1
+        },
+        "profile": {
+          "$ref": "#/$defs/profile"
+        },
+        "suiteId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "suiteVersion": {
+          "$ref": "#/$defs/witnessSuiteVersion"
+        },
+        "sourceDigest": {
+          "$ref": "#/$defs/digest"
+        },
+        "planDigest": {
+          "$ref": "#/$defs/digest"
+        },
+        "reducedPlanDigest": {
+          "$ref": "#/$defs/digest"
+        },
+        "adapterDigests": {
+          "$ref": "#/$defs/witnessAdapterDigests"
+        },
+        "scenarioId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "operationIds": {
+          "$ref": "#/$defs/operationList"
+        },
+        "decisions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/decision"
+          },
+          "minItems": 1,
+          "maxItems": 2080
+        },
+        "targetFindingCode": {
+          "$ref": "#/$defs/findingCode"
+        },
+        "targetSignature": {
+          "$ref": "#/$defs/signature"
+        },
+        "semantics": {
+          "type": "object",
+          "properties": {
+            "lateObservationMs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            },
+            "comparison": {
+              "const": "exact-json-owned-view-v1"
+            },
+            "scheduler": {
+              "const": "identified-cooperative-gates-v1"
+            }
+          },
+          "required": [
+            "lateObservationMs",
+            "comparison",
+            "scheduler"
+          ],
+          "additionalProperties": false
+        },
+        "originalLimits": {
+          "$ref": "#/$defs/runLimits"
+        },
+        "runtime": {
+          "$ref": "#/$defs/runtimeIdentity"
+        },
+        "seed": {
+          "$ref": "#/$defs/seed"
+        },
+        "minimality": {
+          "$ref": "#/$defs/minimality"
+        }
+      },
+      "required": [
+        "id",
+        "runId",
+        "schemaVersion",
+        "profile",
+        "suiteId",
+        "suiteVersion",
+        "sourceDigest",
+        "planDigest",
+        "reducedPlanDigest",
+        "adapterDigests",
+        "scenarioId",
+        "operationIds",
+        "decisions",
+        "targetFindingCode",
+        "targetSignature",
+        "semantics",
+        "originalLimits",
+        "runtime",
+        "seed",
+        "minimality"
+      ],
+      "additionalProperties": false,
+      "description": "Inert replay metadata; not a suite loader. Runtime cross-checks selectors, signature, identities, enabled sets, prerequisites, evidence validity, and the replay result."
+    },
+    "witnessAdapterDigests": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/digest"
+      },
+      "maxProperties": 17,
+      "minProperties": 1
+    },
+    "witnessId": {
+      "$ref": "#/$defs/identifier"
+    },
+    "witnessRunId": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/identifier"
+        },
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![\\s\\S])"
+        }
+      ]
+    },
+    "witnessSuiteVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+ -]{0,63}(?![\\s\\S])"
+    }
+  }
+}

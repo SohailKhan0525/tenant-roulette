@@ -1,0 +1,287 @@
+import {spawn} from 'node:child_process';
+import {createHash,randomUUID} from 'node:crypto';
+import {constants} from 'node:fs';
+import {open,realpath,stat} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import type {Readable} from 'node:stream';
+import {fileURLToPath} from 'node:url';
+import {cloneJson} from './json.js';
+import {profileCaps,resolveLimits} from './limits.js';
+import {verdicts} from './report.js';
+import type {TrialRequest,TrialRunner} from './trial-executor.js';
+import type {Trial} from './trial.js';
+import type {AdapterIdentity,Authority,FindingCode,Outcome,RunLimits,SinkSeal,Verdict} from './types.js';
+import {validateStateSnapshot} from './validation.js';
+
+export const requestCap=1_048_576;
+export const entryCap=2_097_152;
+export interface TrialWorkerInput {
+  readonly attempt:string;
+  readonly path:string;
+  readonly entryDigest:string;
+  readonly seed:number;
+  readonly sourceDigest?:string;
+  readonly request:TrialRequest;
+}
+const digest=/^[0-9a-f]{64}(?![\s\S])/u;
+const moduleExtension=/\.m?js(?![\s\S])/iu;
+const scheme=/^[a-z][a-z\d+.-]*:/iu;
+const networkShare=/^[\\/]{2}/u;
+const identifier=/^[A-Za-z][A-Za-z0-9_.-]{0,63}(?![\s\S])/u;
+const verification=new Set(['verified','failed','unknown','not-run']);
+const maximumGateCount=profileCaps.operations*(profileCaps.checkpointsPerOperation+1);
+const codes:ReadonlySet<string>=new Set<FindingCode>([
+  'EFFECT_AUTHORITY_MISMATCH','FOREIGN_TARGET','FORBIDDEN_EFFECT','PRIVATE_DATA_INFLUENCE',
+  'RECEIVER_BINDING_MISMATCH','UNATTRIBUTED_EFFECT','OBSERVER_GAP','LATE_EFFECT','DISPATCH_MISMATCH',
+  'CONTROL_FAILED','WORLD_RELATION_INVALID','SCHEDULE_MISMATCH','RESET_UNVERIFIED','DRAIN_INCOMPLETE',
+  'REPLAY_INCOMPATIBLE','LIMIT_REACHED','FIXTURE_ERROR',
+]);
+
+const local=(s:string)=>!!s&&!s.includes('\0')&&!networkShare.test(s)&&
+  (!scheme.test(s)||(process.platform==='win32'&&/^[a-z]:[\\/]/iu.test(s)));
+const rec=(x:unknown):x is Record<string,unknown>=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+const isId=(x:unknown):x is string=>typeof x==='string'&&identifier.test(x);
+const isCount=(x:unknown,max:number):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=0&&x<=max;
+const isDigest=(x:unknown):x is string=>typeof x==='string'&&digest.test(x);
+const protocolError=()=>{throw Error('Invalid bounded worker envelope');};
+export const trialOutputCap=(limits:RunLimits):number=>Math.min(
+  profileCaps.workerBufferedBytes,limits.maxObservationBytesPerTrial);
+
+export async function verifyEntry(input:string):Promise<{path:string;entryDigest:string}> {
+  if(!local(input)||!moduleExtension.test(input)) return protocolError();
+  const path=await realpath(resolve(input));
+  if(!local(path)||!moduleExtension.test(path)) return protocolError();
+  if(!(await stat(path)).isFile()) return protocolError();
+  const flags=process.platform==='win32'?constants.O_RDONLY:
+    constants.O_RDONLY|constants.O_NONBLOCK|constants.O_NOFOLLOW;
+  const handle=await open(path,flags);
+  try {
+    const info=await handle.stat();
+    if(!info.isFile()||info.size>entryCap) return protocolError();
+    const buffer=Buffer.alloc(info.size+1);
+    let total=0;
+    while(total<buffer.length){
+      const part=await handle.read(buffer,total,buffer.length-total,total);
+      if(!part.bytesRead) break;
+      total+=part.bytesRead;
+    }
+    if(total!==info.size) return protocolError();
+    return {path,entryDigest:createHash('sha256').update(buffer.subarray(0,total)).digest('hex')};
+  } finally {await handle.close();}
+}
+export function emptyTrial(status:Verdict,code:FindingCode):Trial {
+  return {status,initial:'not-run',drain:'not-run',dispose:'not-run',
+    decisions:[],findings:[{code,violation:false}],started:0,settled:0,
+    events:[],responses:new Map(),ingress:new Map()};
+}
+const authority=(a:unknown):a is Authority=>{
+  if(!rec(a)) return false;
+  if(a.kind==='unknown') return typeof a.reason==='string';
+  if(!provenance(a.provenance)) return false;
+  if(a.kind==='anonymous') return true;
+  return a.kind==='known'&&rec(a.principal)&&typeof a.principal.subject==='string'&&
+    typeof a.principal.tenant==='string';
+};
+const provenance=(p:unknown):boolean=>rec(p)&&isId(p.adapterId)&&typeof p.surface==='string'&&
+  ['receiver','state-inspector','ingress-boundary','sut-asserted'].includes(String(p.source));
+const outcome=(a:unknown):a is Outcome=>rec(a)&&(a.kind==='allowed'||a.kind==='denied')&&
+  typeof a.code==='string'&&Object.hasOwn(a,'data');
+const adapter=(a:unknown):a is AdapterIdentity=>rec(a)&&isId(a.id)&&typeof a.version==='string'&&isDigest(a.sourceDigest);
+const effect=(e:unknown):boolean=>rec(e)&&isId(e.sinkId)&&isId(e.action)&&typeof e.effectId==='string'&&
+  isCount(e.receiverSequence,65_536)&&e.receiverSequence>0&&isCount(e.logicalOccurrence,65_536)&&e.logicalOccurrence>0&&
+  ['attempted','committed','rejected','rolled-back'].includes(String(e.stage))&&
+  authority(e.authority)&&rec(e.targetOwner)&&
+  (e.targetOwner.kind==='actor'&&isId(e.targetOwner.actorId)||
+   e.targetOwner.kind==='shared'&&isId(e.targetOwner.ruleId)||
+   e.targetOwner.kind==='unknown'&&typeof e.targetOwner.reason==='string')&&
+  typeof e.receiverBinding==='string'&&Object.hasOwn(e,'data')&&provenance(e.provenance);
+function fromPairs<T>(value:unknown,allowed:ReadonlySet<string>,guard:(x:unknown)=>x is T): Map<string,T> {
+  if(!Array.isArray(value)||value.length>allowed.size) return protocolError();
+  const map=new Map<string,T>();
+  for(const row of value){
+    if(!Array.isArray(row)||row.length!==2||typeof row[0]!=='string'||
+        !allowed.has(row[0])||map.has(row[0])||!guard(row[1])) return protocolError();
+    map.set(row[0],row[1]);
+  }
+  return map;
+}
+function verifiedSealShape(raw:unknown,limit:number):readonly SinkSeal[] {
+  if(!Array.isArray(raw)||raw.length>profileCaps.sinks) return protocolError();
+  const ids=new Set<string>();
+  const decoded:SinkSeal[]=[];
+  for(const item of raw as unknown[]){
+    if(!rec(item)||Object.keys(item).length!==2||!isId(item.sinkId)||ids.has(item.sinkId)||
+        !isCount(item.throughReceiverSequence,limit)) return protocolError();
+    ids.add(item.sinkId);
+    decoded.push({sinkId:item.sinkId,throughReceiverSequence:item.throughReceiverSequence});
+  }
+  return decoded;
+}
+function decode(value:unknown,request:TrialRequest):Trial & {adapter?:AdapterIdentity} {
+  const x:unknown=cloneJson(value,{maxBytes:trialOutputCap(request.limits)});
+  if(!rec(x)||!verdicts.some(v=>v===x.status)||
+      !verification.has(String(x.initial))||!verification.has(String(x.drain))||!verification.has(String(x.dispose))||
+      !isCount(x.started,request.operationIds.length)||!isCount(x.settled,x.started)||
+      !Array.isArray(x.events)||x.events.length>request.limits.maxReceiptsPerTrial||
+      !Array.isArray(x.findings)||x.findings.length>32_768||
+      !Array.isArray(x.decisions)||x.decisions.length>maximumGateCount||
+      (x.adapter!==undefined&&!adapter(x.adapter))) return protocolError();
+  const known=new Set(request.operationIds);
+  const isOp=(id:unknown):id is string=>typeof id==='string'&&known.has(id);
+  const isGate=(v:unknown):boolean=>rec(v)&&isOp(v.operationId)&&isCount(v.occurrence,profileCaps.checkpointsPerOperation)&&
+    (v.occurrence===0?v.label==='$dispatch':isId(v.label));
+  if(!x.decisions.every((d:unknown)=>rec(d)&&isGate(d.release)&&Array.isArray(d.enabled)&&
+      d.enabled.length>0&&d.enabled.length<=maximumGateCount&&d.enabled.every(isGate))||
+      !x.events.every((e:unknown)=>rec(e)&&rec(e.op)&&isOp(e.op.id)&&effect(e.effect)&&typeof e.late==='boolean')||
+      !x.findings.every((f:unknown)=>rec(f)&&typeof f.code==='string'&&codes.has(f.code)&&typeof f.violation==='boolean'&&
+        (f.operationId===undefined||isOp(f.operationId))&&(f.effect===undefined||effect(f.effect)))) return protocolError();
+  const findings=x.findings as Trial['findings'];
+  if((x.status==='violation')!==findings.some(x=>x.violation)||
+      (x.status==='no-violation-observed'&&(findings.length!==0||x.initial!=='verified'||x.drain!=='verified'||
+       x.dispose!=='verified'||x.started!==request.operationIds.length||x.settled!==x.started||x.final===undefined))) return protocolError();
+  const responses=fromPairs(x.responses,known,outcome);
+  const ingress=fromPairs(x.ingress,known,(a):a is readonly Authority[]=>
+    Array.isArray(a)&&a.length<=profileCaps.operations&&a.every(authority));
+  return {status:x.status as Trial['status'], initial:x.initial as Trial['initial'],
+    drain:x.drain as Trial['drain'],dispose:x.dispose as Trial['dispose'],findings,
+    decisions:x.decisions as Trial['decisions'],started:x.started,settled:x.settled,
+    events:x.events as Trial['events'],responses,ingress,
+    ...(x.adapter===undefined?{}:{adapter:x.adapter}),
+    ...(x.initialState===undefined?{}:{initialState:validateStateSnapshot(x.initialState)}),
+    ...(x.seals===undefined?{}:{seals:verifiedSealShape(x.seals,request.limits.maxReceiptsPerTrial)}),
+    ...(x.final===undefined?{}:{final:validateStateSnapshot(x.final)})};
+}
+
+export function makeIsolatedTrialRunner(suiteFile:string,seed:number,sourceDigest?:string):TrialRunner {
+  // Begin snapshot immediately, but retain only a safe absent/present result.
+  const entry=verifyEntry(suiteFile).catch(()=>undefined);
+  return async (request,signal)=>{
+    if(signal.aborted) return emptyTrial('cancelled','SCHEDULE_MISMATCH');
+    if(!isCount(seed,0xffffffff)||sourceDigest!==undefined&&!isDigest(sourceDigest))
+      return emptyTrial('invalid','REPLAY_INCOMPATIBLE');
+    const checked=await entry;
+    if(!checked) return emptyTrial('invalid','REPLAY_INCOMPATIBLE');
+    if(signal.aborted) return emptyTrial('cancelled','SCHEDULE_MISMATCH');
+    try{
+      resolveLimits(request.limits);
+      const payload:TrialWorkerInput={...checked,attempt:randomUUID(), seed, request, ...(sourceDigest===undefined?{}:{sourceDigest})};
+      const encoded=JSON.stringify(payload);
+      if(Buffer.byteLength(encoded)>requestCap) return emptyTrial('inconclusive','LIMIT_REACHED');
+      return await supervise(encoded,request,signal,payload.attempt);
+    } catch {return emptyTrial('error','FIXTURE_ERROR');}
+  };
+}
+
+function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attempt:string):Promise<Trial&{adapter?:AdapterIdentity}> {
+  return new Promise(done=>{
+    const env:NodeJS.ProcessEnv={};
+    for(const key of ['PATH','Path','SYSTEMROOT','SystemRoot','WINDIR','TEMP','TMP','TMPDIR','LANG','LC_ALL']){
+      const value=process.env[key];if(value!==undefined) env[key]=value;
+    }
+    const child=spawn(process.execPath,['--max-old-space-size=256',fileURLToPath(new URL('./trial-worker.js',import.meta.url))],
+      {env,shell:false,stdio:['pipe','pipe','pipe','pipe'],windowsHide:true});
+    const resultPipe=child.stdio[3] as Readable;
+    const limit=trialOutputCap(request.limits);
+    let pending=Buffer.alloc(0);
+    let size=0;
+    let checkpoint:Trial&{adapter?:AdapterIdentity}|undefined;
+    let final:Record<string,unknown>|undefined;
+    let sequence=0;
+    let invalidFrames=false;
+    const role=request.calibrationId?'calibration':'subject';
+    const recover=(stop:Trial):Trial&{adapter?:AdapterIdentity}=>checkpoint&&!invalidFrames
+      ?{...checkpoint,dispose:'unknown',status:'violation',
+        findings:[...checkpoint.findings,{code:'FIXTURE_ERROR',violation:false},...stop.findings]}
+      :stop;
+    let stopped:Trial|undefined;
+    let closeTimer:ReturnType<typeof setTimeout>|undefined;
+    let grace:ReturnType<typeof setTimeout>|undefined;
+    let aborting=false;
+    const release=()=>{
+      clearTimeout(deadline);
+      if(closeTimer) clearTimeout(closeTimer);
+      if(grace) clearTimeout(grace);
+      signal.removeEventListener('abort',cancel);
+    };
+    const kill=(stop:Trial)=>{
+      if(stopped) return;
+      stopped=stop;
+      child.kill('SIGKILL');
+      closeTimer=setTimeout(()=>{
+        resultPipe.destroy();child.stdin?.destroy();child.stdout?.destroy();child.stderr?.destroy();child.unref();
+        release();done(recover(stop));
+      },300);
+    };
+    const cancelling=()=>emptyTrial('cancelled','SCHEDULE_MISMATCH');
+    const cancel=()=>{
+      if(stopped||aborting) return;
+      aborting=true;
+      child.kill('SIGTERM');
+      grace=setTimeout(()=>kill(cancelling()),Math.min(request.limits.disposeTimeoutMs,300));
+    };
+    const deadline=setTimeout(()=>kill(aborting?cancelling():emptyTrial('inconclusive','SCHEDULE_MISMATCH')),
+      request.limits.trialTimeoutMs);
+    signal.addEventListener('abort',cancel,{once:true});
+    if(signal.aborted) cancel();
+    for(const log of [child.stdout,child.stderr]){
+      let seen=0;
+      log?.on('data',(chunk:Buffer)=>{
+        seen+=chunk.length;
+        if(seen>profileCaps.workerLogBytes) kill(emptyTrial('inconclusive','LIMIT_REACHED'));
+      }).on('error',()=>kill(emptyTrial('error','FIXTURE_ERROR')));
+    }
+    resultPipe.on('data',(chunk:Buffer)=>{
+      if(stopped) return;
+      size+=chunk.length;
+      if(size>limit+profileCaps.workerFrameBytes+512){
+        kill(emptyTrial('inconclusive','LIMIT_REACHED'));
+        return;
+      }
+      pending=Buffer.concat([pending,chunk]);
+      for(;;) {
+        const end=pending.indexOf(10);
+        if(end<0) break;
+        const line=pending.subarray(0,end);
+        pending=pending.subarray(end+1);
+        try{
+          const frame:unknown=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(line));
+          if(!rec(frame)||frame.version!==1||frame.attempt!==attempt||frame.role!==role||
+             frame.seq!==sequence+1||final) return protocolError();
+          sequence++;
+          if(frame.kind==='checkpoint') {
+            if(sequence!==1||line.length>profileCaps.workerFrameBytes) return protocolError();
+            const candidate=decode(frame.trial,request);
+            if(candidate.status!=='violation'||candidate.dispose!=='unknown'||!candidate.initialState)
+              return protocolError();
+            checkpoint=candidate;
+          }else{
+            if(line.length>limit+256) return protocolError();
+            final=frame;
+          }
+        }catch{
+          invalidFrames=true;checkpoint=undefined;kill(emptyTrial('error','FIXTURE_ERROR'));return;
+        }
+      }
+    }).on('error',()=>kill(emptyTrial('error','FIXTURE_ERROR')));
+    child.once('error',()=>kill(emptyTrial('error','FIXTURE_ERROR')));
+    child.once('close',code=>{
+      release();
+      if(stopped) return done(recover(stopped));
+      if(code!==0) return done(recover(aborting?cancelling():emptyTrial('error','FIXTURE_ERROR')));
+      try{
+        if(pending.length!==0||!final){
+          return done(recover(aborting?cancelling():emptyTrial('error','FIXTURE_ERROR')));
+        }
+        if(final.kind==='mismatch') return done(recover(emptyTrial('inconclusive','REPLAY_INCOMPATIBLE')));
+        if(final.kind==='limit') return done(recover(emptyTrial('inconclusive','LIMIT_REACHED')));
+        if(final.kind==='cancelled') return done(recover(cancelling()));
+        if(final.kind==='error') return done(recover(emptyTrial('error','FIXTURE_ERROR')));
+        if(final.kind!=='trial') return protocolError();
+        const completed=decode(final.trial,request);
+        if(checkpoint&&completed.status!=='violation') return done(recover(emptyTrial('error','FIXTURE_ERROR')));
+        return done(aborting&&completed.status!=='violation'?{...completed,status:'cancelled'}:completed);
+      }catch{invalidFrames=true;return done(aborting?cancelling():emptyTrial('error','FIXTURE_ERROR'));}
+    });
+    child.stdin?.on('error',()=>{}).end(encoded);
+  });
+}

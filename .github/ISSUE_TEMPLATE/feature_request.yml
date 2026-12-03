@@ -1,0 +1,22 @@
+name: Feature request
+description: Explain a testing gap and the smallest useful change.
+title: "[Request]: "
+body:
+  - type: textarea
+    id: scenario
+    attributes:
+      label: What local test are you trying to write?
+      description: "Describe the problem using synthetic examples only."
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: What would count as reliable evidence?
+      description: "Explain the expected observation, useful result, and when it should be inconclusive."
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What have you already tried?

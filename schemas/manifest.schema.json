@@ -1,0 +1,627 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:unhinged-labs:tenant-roulette:v1:manifest",
+  "title": "Tenant Roulette suite manifest",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "profile": {
+      "$ref": "#/$defs/profile"
+    },
+    "suiteId": {
+      "$ref": "#/$defs/identifier"
+    },
+    "suiteVersion": {
+      "$ref": "#/$defs/version"
+    },
+    "toolVersion": {
+      "$ref": "#/$defs/version"
+    },
+    "sourceDigest": {
+      "$ref": "#/$defs/digest"
+    },
+    "planDigest": {
+      "$ref": "#/$defs/digest"
+    },
+    "adapterDigests": {
+      "$ref": "#/$defs/adapterDigests"
+    },
+    "limits": {
+      "$ref": "#/$defs/runLimits"
+    },
+    "scenarios": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/scenarioIdentity"
+      },
+      "minItems": 1,
+      "maxItems": 16,
+      "uniqueItems": true
+    },
+    "sourceFiles": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/sourceFile"
+      },
+      "minItems": 0,
+      "maxItems": 256,
+      "uniqueItems": true
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "profile",
+    "suiteId",
+    "suiteVersion",
+    "toolVersion",
+    "sourceDigest",
+    "planDigest",
+    "adapterDigests",
+    "limits",
+    "scenarios",
+    "sourceFiles"
+  ],
+  "additionalProperties": false,
+  "description": "Data-only projection of a suite; no private fixture values, raw principals, callbacks, credentials, commands or executable paths. Relative path entries are identity metadata only and never select code.",
+  "$defs": {
+    "actorList": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/identifier"
+      },
+      "minItems": 0,
+      "maxItems": 8,
+      "uniqueItems": true
+    },
+    "adapterDigests": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/digest"
+      },
+      "maxProperties": 272
+    },
+    "adapterIdentity": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "version": {
+          "$ref": "#/$defs/version"
+        },
+        "sourceDigest": {
+          "$ref": "#/$defs/digest"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "sourceDigest"
+      ],
+      "additionalProperties": false
+    },
+    "declaredSink": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "adapter": {
+          "$ref": "#/$defs/adapterIdentity"
+        },
+        "claims": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "attempts",
+              "commits",
+              "final-state"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true
+        },
+        "visibleToActorIds": {
+          "$ref": "#/$defs/actorList"
+        },
+        "dataPointers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pointer"
+          },
+          "minItems": 0,
+          "maxItems": 128,
+          "uniqueItems": true
+        },
+        "sharedOwnerRuleIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "minItems": 0,
+          "maxItems": 128,
+          "uniqueItems": true
+        },
+        "coverage": {
+          "const": "declared-boundary"
+        }
+      },
+      "required": [
+        "id",
+        "adapter",
+        "claims",
+        "visibleToActorIds",
+        "dataPointers",
+        "sharedOwnerRuleIds",
+        "coverage"
+      ],
+      "additionalProperties": false
+    },
+    "digest": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-f0-9]{64}(?![\\s\\S])"
+    },
+    "directedPair": {
+      "type": "object",
+      "properties": {
+        "protectedActorId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "changedActorIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "minItems": 1,
+          "maxItems": 7,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "protectedActorId",
+        "changedActorIds"
+      ],
+      "additionalProperties": false
+    },
+    "identifier": {
+      "allOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}(?![\\s\\S])"
+        },
+        {
+          "not": {
+            "enum": [
+              "constructor",
+              "prototype",
+              "__proto__"
+            ]
+          }
+        }
+      ]
+    },
+    "operationIdentity": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "actorId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "action": {
+          "$ref": "#/$defs/identifier"
+        },
+        "requires": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "minItems": 0,
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "expectedOutcome": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "allowed",
+                "denied"
+              ]
+            },
+            "code": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "requiredDataPointers": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pointer"
+              },
+              "minItems": 0,
+              "maxItems": 128,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "kind",
+            "code",
+            "requiredDataPointers"
+          ],
+          "additionalProperties": false
+        },
+        "effectRules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/policy"
+          },
+          "minItems": 0,
+          "maxItems": 256,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "id",
+        "actorId",
+        "action",
+        "requires",
+        "expectedOutcome",
+        "effectRules"
+      ],
+      "additionalProperties": false
+    },
+    "ownedTarget": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "actor"
+            },
+            "actorId": {
+              "$ref": "#/$defs/identifier"
+            }
+          },
+          "required": [
+            "kind",
+            "actorId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "shared"
+            },
+            "ruleId": {
+              "$ref": "#/$defs/identifier"
+            }
+          },
+          "required": [
+            "kind",
+            "ruleId"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "pointer": {
+      "type": "string",
+      "minLength": 0,
+      "maxLength": 4096,
+      "pattern": "^(?:/(?:[^~]|~0|~1)*)?$"
+    },
+    "policy": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "sinkId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "action": {
+          "$ref": "#/$defs/identifier"
+        },
+        "allowedActorIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "minItems": 1,
+          "maxItems": 1,
+          "uniqueItems": true
+        },
+        "allowedOwners": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ownedTarget"
+          },
+          "minItems": 0,
+          "maxItems": 128,
+          "uniqueItems": true
+        },
+        "attempted": {
+          "$ref": "#/$defs/range"
+        },
+        "committed": {
+          "$ref": "#/$defs/range"
+        }
+      },
+      "required": [
+        "id",
+        "sinkId",
+        "action",
+        "allowedActorIds",
+        "allowedOwners",
+        "attempted",
+        "committed"
+      ],
+      "additionalProperties": false
+    },
+    "profile": {
+      "const": "node-cooperative-isolation-v1"
+    },
+    "range": {
+      "type": "object",
+      "properties": {
+        "min": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "min",
+        "max"
+      ],
+      "additionalProperties": false
+    },
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)(?!.*[\\\\:\\x00-\\x1F])[^/]+(?:/[^/]+)*(?![\\s\\S])"
+    },
+    "responseProjection": {
+      "type": "object",
+      "properties": {
+        "operationId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "dataPointers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pointer"
+          },
+          "minItems": 1,
+          "maxItems": 128,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "operationId",
+        "dataPointers"
+      ],
+      "additionalProperties": false
+    },
+    "runLimits": {
+      "type": "object",
+      "properties": {
+        "maxSchedules": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "maxTrials": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5000
+        },
+        "maxShrinkTrials": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "trialTimeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60000
+        },
+        "suiteTimeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600000
+        },
+        "drainTimeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "disposeTimeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "lateObservationMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2000
+        },
+        "maxReceiptsPerTrial": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536
+        },
+        "maxValueBytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 1048576
+        },
+        "maxObservationBytesPerTrial": {
+          "type": "integer",
+          "minimum": 1048576,
+          "maximum": 33554432
+        },
+        "maxRetainedEvidenceBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 134217728
+        },
+        "maxReportBytes": {
+          "type": "integer",
+          "minimum": 262144,
+          "maximum": 16777216
+        }
+      },
+      "required": [
+        "maxSchedules",
+        "maxTrials",
+        "maxShrinkTrials",
+        "trialTimeoutMs",
+        "suiteTimeoutMs",
+        "drainTimeoutMs",
+        "disposeTimeoutMs",
+        "lateObservationMs",
+        "maxReceiptsPerTrial",
+        "maxValueBytes",
+        "maxObservationBytesPerTrial",
+        "maxRetainedEvidenceBytes",
+        "maxReportBytes"
+      ],
+      "additionalProperties": false,
+      "description": "Runtime also checks compatibility among limits; individual bounds are not sufficient."
+    },
+    "scenarioIdentity": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "actorIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "minItems": 2,
+          "maxItems": 8,
+          "uniqueItems": true
+        },
+        "worlds": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "baselineId": {
+              "$ref": "#/$defs/identifier"
+            },
+            "variantId": {
+              "$ref": "#/$defs/identifier"
+            },
+            "directedActorPair": {
+              "$ref": "#/$defs/directedPair"
+            }
+          },
+          "required": [
+            "id",
+            "baselineId",
+            "variantId",
+            "directedActorPair"
+          ],
+          "additionalProperties": false
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/operationIdentity"
+          },
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "sinks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/declaredSink"
+          },
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true
+        },
+        "responseProjections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/responseProjection"
+          },
+          "minItems": 0,
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "uncontrolledSurfaces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/scope"
+          },
+          "minItems": 0,
+          "maxItems": 128,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "id",
+        "actorIds",
+        "worlds",
+        "operations",
+        "sinks",
+        "responseProjections",
+        "uncontrolledSurfaces"
+      ],
+      "additionalProperties": false
+    },
+    "scope": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "sourceFile": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/relativePath"
+        },
+        "sha256": {
+          "$ref": "#/$defs/digest"
+        }
+      },
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "additionalProperties": false
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    }
+  }
+}

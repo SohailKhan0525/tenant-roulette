@@ -1,0 +1,146 @@
+// Check the already built npm package as an actual, isolated consumer.
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {
+  existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync,
+} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {delimiter, dirname, join, resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const repo = fileURLToPath(new URL('..', import.meta.url));
+const manifest = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8'));
+const exeDir = dirname(process.execPath);
+const candidates = [
+  join(exeDir, 'node_modules/npm/bin/npm-cli.js'), // official Windows distribution
+  join(exeDir, '../lib/node_modules/npm/bin/npm-cli.js'), // official Unix distribution
+  ...((process.env.PATH ?? '').split(delimiter).filter(Boolean).map(dir => join(dir, 'npm'))),
+];
+const npmCli = candidates.flatMap(path => {
+  try {
+    const absolute = realpathSync(path);
+    return absolute.endsWith('npm-cli.js') ? [absolute] : [];
+  } catch {
+    return [];
+  }
+})[0];
+assert(npmCli, 'The Node installation must provide a runnable npm CLI.');
+
+function node(args, cwd, env) {
+  const result = spawnSync(process.execPath, args, {
+    cwd, env, encoding: 'utf8', timeout: 90_000, maxBuffer: 4 * 1024 * 1024,
+  });
+  if (result.error) throw result.error;
+  assert.equal(result.status, 0, `${args[0]} failed (${result.status ?? result.signal})\n${result.stdout}\n${result.stderr}`);
+  return result.stdout;
+}
+
+const temp = mkdtempSync(join(tmpdir(), 'tenant-roulette-consumer-'));
+try {
+  const env = {...process.env, npm_config_cache: join(temp, 'npm-cache')};
+  delete env.NODE_PATH; // do not accidentally satisfy imports from a global installation
+  const npm = (args, cwd) => node([npmCli, ...args], cwd, env);
+  const packs = JSON.parse(npm(['pack', '--ignore-scripts', '--json', '--pack-destination', temp], repo));
+  assert.equal(packs.length, 1);
+  const [pack] = packs;
+  assert.equal(pack.name, manifest.name);
+  assert.equal(pack.version, manifest.version);
+  assert.match(pack.integrity, /^sha512-/u);
+
+  const entries = pack.files.map(({path}) => path);
+  assert.equal(new Set(entries).size, entries.length, 'Duplicate paths in tarball inventory.');
+  for (const entry of entries) {
+    assert(
+      /^(?:package\.json|README\.md|LICENSE|dist\/[\w./-]+\.(?:js(?:\.map)?|d\.ts(?:\.map)?)|schemas\/[\w./-]+\.json|examples\/local-suite\.mjs)$/u.test(entry),
+      `Unexpected packed file: ${entry}`,
+    );
+    assert(!entry.split('/').includes('..'), `Unsafe packed path: ${entry}`);
+  }
+  for (const path of ['README.md', 'LICENSE', 'package.json', 'dist/index.js', 'dist/index.d.ts',
+    'dist/node-http.js', 'dist/node-http.d.ts']) assert(entries.includes(path), `Missing packed file: ${path}`);
+
+  writeFileSync(join(temp, 'package.json'), JSON.stringify({name: 'tenant-roulette-smoke-consumer', private: true, version: '0.0.0'}));
+  npm(['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock',
+    resolve(temp, pack.filename)], temp);
+
+  const spec = JSON.stringify(manifest.name);
+  const http = JSON.stringify(`${manifest.name}/node-http`);
+  const apiFunctions = ['defineIsolationSuite', 'runIsolationSuite', 'replayIsolationSuite', 'createFunctionFixture', 'TenantRouletteError'];
+  const runtimeCheck = `
+    assert.deepEqual(${JSON.stringify(apiFunctions)}.map(key => typeof api[key]), ${JSON.stringify(apiFunctions.map(() => 'function'))});
+    assert.equal(typeof http.createLoopbackHttpFixture, 'function');
+  `;
+  writeFileSync(join(temp, 'consumer.mjs'), `
+    import assert from 'node:assert/strict';
+    import * as api from ${spec};
+    import * as http from ${http};
+    ${runtimeCheck}
+  `);
+  writeFileSync(join(temp, 'consumer.cjs'), `
+    const assert = require('node:assert/strict');
+    (async () => {
+      const [api, http] = await Promise.all([import(${spec}), import(${http})]);
+      ${runtimeCheck}
+    })().catch(error => { console.error(error); process.exitCode = 1; });
+  `);
+  node(['consumer.mjs'], temp, env);
+  node(['consumer.cjs'], temp, env);
+
+  // Resolve only the installed artifact's declarations. The type runtime dependency
+  // for Node types is supplied explicitly, as it would be in a TypeScript consumer.
+  writeFileSync(join(temp, 'consumer.mts'), `
+    import { type IsolationSuite, type IsolationReport, defineIsolationSuite, runIsolationSuite } from ${spec};
+    import { createLoopbackHttpFixture, type LoopbackHttpFixtureOptions } from ${http};
+    export const run = (suite: IsolationSuite): Promise<IsolationReport> => runIsolationSuite(defineIsolationSuite(suite));
+    export const makeHttp = (options: LoopbackHttpFixtureOptions) => createLoopbackHttpFixture(options);
+  `);
+  writeFileSync(join(temp, 'consumer.cts'), `
+    export async function load() {
+      const api = await import(${spec});
+      const http = await import(${http});
+      return { run: api.runIsolationSuite, makeHttp: http.createLoopbackHttpFixture };
+    }
+  `);
+  node([join(repo, 'node_modules/typescript/lib/tsc.js'), '--noEmit', '--strict', '--module',
+    'NodeNext', '--target', 'ES2022', '--types', 'node', '--typeRoots', join(repo, 'node_modules/@types'),
+    'consumer.mts', 'consumer.cts'], temp, env);
+
+  const schemas = Object.entries(manifest.exports).filter(([name]) => name.startsWith('./schemas/'));
+  for (const name of ['witness', 'report', 'manifest', 'controlled-sink-state']) {
+    assert(schemas.some(([key]) => key === './schemas/' + name), `Missing schema export: ${name}`);
+  }
+  for (const [subpath, target] of schemas) {
+    assert(typeof target === 'string' && entries.includes(target.slice(2)), `Schema export missing: ${subpath}`);
+    const specifier = JSON.stringify(`${manifest.name}/${subpath.slice(2)}`);
+    const source = `import value from ${specifier} with { type: "json" }; if (!value || typeof value !== "object") process.exitCode = 1;`;
+    node(['--input-type=module', '--eval', source], temp, env);
+  }
+  const bin = manifest.bin?.['tenant-roulette'];
+  assert.equal(typeof bin, 'string', 'CLI bin entry missing.');
+  assert(entries.includes(bin.replace(/^\.\//u, '')), 'CLI target not in tarball.');
+  {
+    const installDir = join(temp, 'node_modules');
+    const shim = join(installDir, '.bin', process.platform === 'win32' ? 'tenant-roulette.cmd' : 'tenant-roulette');
+    assert(existsSync(shim), 'npm did not install the CLI command.');
+    const help = node([join(installDir, manifest.name, bin), '--help'], temp, env);
+    assert.match(help, /tenant-roulette/i, 'CLI help must identify the tool.');
+    const fixture = join(installDir, manifest.name, 'examples', 'local-suite.mjs');
+    const actual = spawnSync(process.execPath,[join(installDir,manifest.name,bin),
+      'check',fixture,'--max-schedules','1','--json'],{cwd:temp,env,encoding:'utf8',timeout:15000});
+    assert.equal(actual.status,4,actual.stdout+actual.stderr);
+    const report=JSON.parse(actual.stdout);
+    assert.equal(report.verdict,'inconclusive');
+    assert.equal(report.summary.observedOperations,12);
+    assert.equal(report.summary.observedReceipts,24);
+    assert.equal(report.summary.completedSchedules,2);
+  }
+
+  console.log(JSON.stringify({
+    gate: 'packed-consumer', package: `${pack.name}@${pack.version}`, integrity: pack.integrity,
+    node: process.version, platform: process.platform, arch: process.arch, packedFiles: entries.length,
+    checks: {offlineInstall: true, esm: true, commonJsDynamicImport: true, projectCompilerTypes: true,
+      schemaExports: schemas.length, cliHelp: true, installedExample: true},
+  }));
+} finally {
+  rmSync(temp, {recursive: true, force: true, maxRetries: 4, retryDelay: 150});
+}

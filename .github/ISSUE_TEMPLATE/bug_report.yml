@@ -1,0 +1,31 @@
+name: Bug report
+description: Report an ordinary package defect using synthetic local data.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: "Do not report vulnerabilities or include sensitive evidence here. See SECURITY.md for private reporting."
+  - type: input
+    id: versions
+    attributes:
+      label: Package, Node.js, and OS versions
+      placeholder: "Package version / Node version / OS"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What actually happened?
+    validations:
+      required: true
+  - type: textarea
+    id: fixture
+    attributes:
+      label: Minimal safe fixture
+      description: "Use only a trusted local fixture with synthetic values. Do not include credentials, customer records, or live endpoints."

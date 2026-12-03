@@ -1,0 +1,95 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
+const project = fileURLToPath(new URL('..', import.meta.url));
+const packageVersion = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8')).version;
+const run = (...args) => spawnSync(process.execPath, [cli, ...args], {
+  encoding: 'utf8', timeout: 16000, cwd: project,
+});
+const temp = (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'tenant-cli-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
+const source = (dir, contents) => {
+  const file = join(dir, 'fixture.mjs');
+  writeFileSync(file, contents);
+  return file;
+};
+
+test('version, help, and all schema documents are readable', () => {
+  const help = run('--help');
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /explicitly selected, trusted local fixtures/);
+  assert.equal(run('--version').stdout.trim(), packageVersion);
+  for (const name of ['manifest', 'report', 'witness', 'controlled-sink-state']) {
+    const schema = run('schema', name);
+    assert.equal(schema.status, 0, schema.stderr);
+    assert.equal(typeof JSON.parse(schema.stdout), 'object');
+  }
+});
+
+test('CLI rejects remote suites and malformed witnesses without importing code', t => {
+  const dir = temp(t);
+  const flag = join(dir, 'touched');
+  const suite = source(dir, `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(flag)}, 'unexpected');`);
+  const witness = join(dir, 'witness.json');
+  writeFileSync(witness, JSON.stringify({ suite: 'https://invalid.example/no.mjs' }));
+  const reply = run('replay', witness, '--suite', suite, '--json');
+  assert.equal(reply.status, 2);
+  assert.equal(JSON.parse(reply.stdout).code, 'INVALID_WITNESS');
+  assert.equal(readdirSync(dir).includes('touched'), false);
+  const remote = run('check', 'https://invalid.example/no.mjs', '--json');
+  assert.equal(remote.status, 2);
+  assert.equal(JSON.parse(remote.stdout).code, 'INVALID_ARGUMENT');
+});
+
+test('invalid trusted suite reports only a safe diagnostic', t => {
+  const dir = temp(t);
+  const suite = source(dir, `console.log('secret logs'); throw new Error('secret error');`);
+  const reply = run('check', suite, '--json');
+  assert.equal(reply.status, 2);
+  assert.equal(JSON.parse(reply.stdout).code, 'INVALID_SUITE');
+  assert.doesNotMatch(reply.stdout + reply.stderr, /secret/);
+});
+
+test('driver cuts off noisy trusted fixtures and does not leak logs', t => {
+  const suite = source(temp(t), `console.error('sensitive-marker'.repeat(20000)); export default () => ({});`);
+  const reply = run('check', suite, '--json');
+  assert.equal(reply.status, 4);
+  assert.equal(JSON.parse(reply.stdout).code, 'WORKER_LOG_LIMIT');
+  assert.doesNotMatch(reply.stdout + reply.stderr, /sensitive-marker/);
+});
+
+test('driver enforces a deadline even on a stuck suite import', t => {
+  const suite = source(temp(t), `await new Promise(() => setInterval(() => {}, 1000));`);
+  const reply = run('check', suite, '--json', '--timeout-ms', '3600', '--trial-timeout-ms', '3500');
+  assert.equal(reply.status, 4);
+  assert.equal(JSON.parse(reply.stdout).code, 'WORKER_DEADLINE');
+});
+
+test('real CLI fixture yields a validated machine report, safe artifact and explanation', t => {
+  const dir = temp(t);
+  const example = fileURLToPath(new URL('../fixtures/memory-suite.mjs', import.meta.url));
+  const suite = source(dir, `export { fixtureSuite as default } from ${JSON.stringify(new URL('../fixtures/memory-suite.mjs', import.meta.url).href)};`);
+  assert.ok(example);
+  const reply = run('check', suite, '--json', '--max-schedules', '1', '--out-dir', dir);
+  assert.ok([0, 4].includes(reply.status), reply.stdout + reply.stderr);
+  const report = JSON.parse(reply.stdout);
+  assert.equal(report.schemaVersion, 1);
+  assert.equal(report.details.identity.executor, 'subprocess');
+  const name = readdirSync(dir).find(item => /^report-.+\.json$/u.test(item));
+  assert.ok(name);
+  const saved = join(dir, name);
+  assert.deepEqual(JSON.parse(readFileSync(saved, 'utf8')), report);
+  const explained = run('explain', saved, '--professional');
+  assert.equal(explained.status, 0);
+  assert.match(explained.stdout, /^Isolation check: /);
+  assert.doesNotMatch(explained.stdout, /Tenant roulette/iu);
+});

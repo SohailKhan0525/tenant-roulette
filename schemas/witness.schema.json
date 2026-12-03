@@ -1,0 +1,502 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:unhinged-labs:tenant-roulette:v1:witness",
+  "title": "Tenant Roulette replay witness",
+  "type": "object",
+  "properties": {
+    "id": {
+      "$ref": "#/$defs/witnessId"
+    },
+    "runId": {
+      "$ref": "#/$defs/witnessRunId"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "profile": {
+      "$ref": "#/$defs/profile"
+    },
+    "suiteId": {
+      "$ref": "#/$defs/identifier"
+    },
+    "suiteVersion": {
+      "$ref": "#/$defs/witnessSuiteVersion"
+    },
+    "sourceDigest": {
+      "$ref": "#/$defs/digest"
+    },
+    "planDigest": {
+      "$ref": "#/$defs/digest"
+    },
+    "reducedPlanDigest": {
+      "$ref": "#/$defs/digest"
+    },
+    "adapterDigests": {
+      "$ref": "#/$defs/witnessAdapterDigests"
+    },
+    "scenarioId": {
+      "$ref": "#/$defs/identifier"
+    },
+    "operationIds": {
+      "$ref": "#/$defs/operationList"
+    },
+    "decisions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/decision"
+      },
+      "minItems": 1,
+      "maxItems": 2080
+    },
+    "targetFindingCode": {
+      "$ref": "#/$defs/findingCode"
+    },
+    "targetSignature": {
+      "$ref": "#/$defs/signature"
+    },
+    "semantics": {
+      "type": "object",
+      "properties": {
+        "lateObservationMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2000
+        },
+        "comparison": {
+          "const": "exact-json-owned-view-v1"
+        },
+        "scheduler": {
+          "const": "identified-cooperative-gates-v1"
+        }
+      },
+      "required": [
+        "lateObservationMs",
+        "comparison",
+        "scheduler"
+      ],
+      "additionalProperties": false
+    },
+    "originalLimits": {
+      "$ref": "#/$defs/runLimits"
+    },
+    "runtime": {
+      "$ref": "#/$defs/runtimeIdentity"
+    },
+    "seed": {
+      "$ref": "#/$defs/seed"
+    },
+    "minimality": {
+      "$ref": "#/$defs/minimality"
+    }
+  },
+  "required": [
+    "id",
+    "runId",
+    "schemaVersion",
+    "profile",
+    "suiteId",
+    "suiteVersion",
+    "sourceDigest",
+    "planDigest",
+    "reducedPlanDigest",
+    "adapterDigests",
+    "scenarioId",
+    "operationIds",
+    "decisions",
+    "targetFindingCode",
+    "targetSignature",
+    "semantics",
+    "originalLimits",
+    "runtime",
+    "seed",
+    "minimality"
+  ],
+  "additionalProperties": false,
+  "description": "Inert replay metadata; not a suite loader. Runtime cross-checks selectors, signature, identities, enabled sets, prerequisites, evidence validity, and the replay result.",
+  "$defs": {
+    "decision": {
+      "type": "object",
+      "properties": {
+        "release": {
+          "$ref": "#/$defs/gateKey"
+        },
+        "enabled": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gateKey"
+          },
+          "minItems": 1,
+          "maxItems": 2080,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "release",
+        "enabled"
+      ],
+      "additionalProperties": false
+    },
+    "digest": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-f0-9]{64}(?![\\s\\S])"
+    },
+    "findingCode": {
+      "enum": [
+        "EFFECT_AUTHORITY_MISMATCH",
+        "FOREIGN_TARGET",
+        "FORBIDDEN_EFFECT",
+        "PRIVATE_DATA_INFLUENCE",
+        "RECEIVER_BINDING_MISMATCH",
+        "UNATTRIBUTED_EFFECT",
+        "OBSERVER_GAP",
+        "LATE_EFFECT",
+        "DISPATCH_MISMATCH",
+        "CONTROL_FAILED",
+        "WORLD_RELATION_INVALID",
+        "SCHEDULE_MISMATCH",
+        "RESET_UNVERIFIED",
+        "DRAIN_INCOMPLETE",
+        "REPLAY_INCOMPATIBLE",
+        "LIMIT_REACHED",
+        "FIXTURE_ERROR"
+      ]
+    },
+    "gateKey": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "operationId": {
+              "$ref": "#/$defs/identifier"
+            },
+            "label": {
+              "const": "$dispatch"
+            },
+            "occurrence": {
+              "const": 0
+            }
+          },
+          "required": [
+            "operationId",
+            "label",
+            "occurrence"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operationId": {
+              "$ref": "#/$defs/identifier"
+            },
+            "label": {
+              "$ref": "#/$defs/identifier"
+            },
+            "occurrence": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64
+            }
+          },
+          "required": [
+            "operationId",
+            "label",
+            "occurrence"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "identifier": {
+      "allOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}(?![\\s\\S])"
+        },
+        {
+          "not": {
+            "enum": [
+              "constructor",
+              "prototype",
+              "__proto__"
+            ]
+          }
+        }
+      ]
+    },
+    "minimality": {
+      "enum": [
+        "not-established",
+        "one-operation-minimal-tested"
+      ]
+    },
+    "operationList": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/identifier"
+      },
+      "minItems": 1,
+      "maxItems": 32,
+      "uniqueItems": true
+    },
+    "pointer": {
+      "type": "string",
+      "minLength": 0,
+      "maxLength": 4096,
+      "pattern": "^(?:/(?:[^~]|~0|~1)*)?$"
+    },
+    "profile": {
+      "const": "node-cooperative-isolation-v1"
+    },
+    "runLimits": {
+      "type": "object",
+      "properties": {
+        "maxSchedules": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "maxTrials": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5000
+        },
+        "maxShrinkTrials": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "trialTimeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60000
+        },
+        "suiteTimeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600000
+        },
+        "drainTimeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "disposeTimeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "lateObservationMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2000
+        },
+        "maxReceiptsPerTrial": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536
+        },
+        "maxValueBytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 1048576
+        },
+        "maxObservationBytesPerTrial": {
+          "type": "integer",
+          "minimum": 1048576,
+          "maximum": 33554432
+        },
+        "maxRetainedEvidenceBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 134217728
+        },
+        "maxReportBytes": {
+          "type": "integer",
+          "minimum": 262144,
+          "maximum": 16777216
+        }
+      },
+      "required": [
+        "maxSchedules",
+        "maxTrials",
+        "maxShrinkTrials",
+        "trialTimeoutMs",
+        "suiteTimeoutMs",
+        "drainTimeoutMs",
+        "disposeTimeoutMs",
+        "lateObservationMs",
+        "maxReceiptsPerTrial",
+        "maxValueBytes",
+        "maxObservationBytesPerTrial",
+        "maxRetainedEvidenceBytes",
+        "maxReportBytes"
+      ],
+      "additionalProperties": false,
+      "description": "Runtime also checks compatibility among limits; individual bounds are not sufficient."
+    },
+    "runtimeIdentity": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-[A-Za-z0-9.-]+)?(?![\\s\\S])"
+        },
+        "platform": {
+          "$ref": "#/$defs/runtimeLabel"
+        },
+        "arch": {
+          "$ref": "#/$defs/runtimeLabel"
+        }
+      },
+      "required": [
+        "node",
+        "platform",
+        "arch"
+      ],
+      "additionalProperties": false
+    },
+    "runtimeLabel": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 24,
+      "pattern": "^[a-z][a-z0-9_]{0,23}(?![\\s\\S])"
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "signature": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/findingCode"
+        },
+        "scenarioId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "operationId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sinkId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ruleId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "surfaceId": {
+          "$ref": "#/$defs/surfaceId"
+        },
+        "projectionPointer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/pointer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expectedActorId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observedActorId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "code",
+        "scenarioId",
+        "operationId",
+        "sinkId",
+        "ruleId",
+        "surfaceId",
+        "projectionPointer",
+        "expectedActorId",
+        "observedActorId"
+      ],
+      "additionalProperties": false
+    },
+    "surfaceId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 129,
+      "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}(?::[A-Za-z][A-Za-z0-9_.-]{0,63})?(?![\\s\\S])"
+    },
+    "witnessAdapterDigests": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/digest"
+      },
+      "maxProperties": 17,
+      "minProperties": 1
+    },
+    "witnessId": {
+      "$ref": "#/$defs/identifier"
+    },
+    "witnessRunId": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/identifier"
+        },
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![\\s\\S])"
+        }
+      ]
+    },
+    "witnessSuiteVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+ -]{0,63}(?![\\s\\S])"
+    }
+  }
+}

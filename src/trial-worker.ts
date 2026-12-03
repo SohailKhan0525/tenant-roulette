@@ -1,0 +1,75 @@
+// Internal worker entry point for one explicitly selected, trusted defensive test fixture.
+import {createWriteStream} from 'node:fs';
+import {pathToFileURL} from 'node:url';
+import {identifySources} from './identity.js';
+import {requestCap,trialOutputCap,verifyEntry,type TrialWorkerInput} from './isolated-trial.js';
+import {resolveLimits,profileCaps} from './limits.js';
+import {describeTrial} from './trial-executor.js';
+import {runTrial,type Trial} from './trial.js';
+import type {SuiteModuleFactory} from './types.js';
+import {defineIsolationSuite} from './validation.js';
+
+const abort=new AbortController();
+process.once('SIGTERM',()=>abort.abort());
+process.once('SIGINT',()=>abort.abort());
+const channel=createWriteStream('',{fd:3,autoClose:true});
+channel.once('error',()=>process.exit(1));
+channel.once('close',()=>process.exit(0));
+const portable=(trial:Trial)=>({...trial,responses:[...trial.responses],ingress:[...trial.ingress]});
+let identity:{version:1;attempt:string;role:'calibration'|'subject'}|undefined;
+let seq=0;
+const encode=(body:Record<string,unknown>)=>JSON.stringify({...identity,seq:seq+1,...body})+'\n';
+
+async function run():Promise<Record<string,unknown>>{
+  const chunks:Buffer[]=[];
+  let size=0;
+  for await(const newData of process.stdin){
+    const chunk=Buffer.isBuffer(newData)?newData:Buffer.from(newData);
+    size+=chunk.length;
+    if(size>requestCap) return {kind:'limit'};
+    chunks.push(chunk);
+  }
+  try{
+    const input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks))) as TrialWorkerInput;
+    const {request}=input;
+    if(typeof input.attempt!=='string'||!/^[a-f0-9-]{36}$/u.test(input.attempt)||!request)
+      return {kind:'mismatch'};
+    identity={version:1,attempt:input.attempt,role:request.calibrationId?'calibration':'subject'};
+    if(!Number.isSafeInteger(input.seed)||input.seed<0||input.seed>0xffffffff||
+        (request.world!=='baseline'&&request.world!=='variant')) return {kind:'mismatch'};
+    if(abort.signal.aborted) return {kind:'cancelled'};
+    const limits=resolveLimits(request.limits);
+    const current=await verifyEntry(input.path);
+    if(current.path!==input.path||current.entryDigest!==input.entryDigest) return {kind:'mismatch'};
+    if(abort.signal.aborted) return {kind:'cancelled'};
+    const {default:maker}=await import(pathToFileURL(current.path).href) as {default?:unknown};
+    if(typeof maker!=='function') return {kind:'mismatch'};
+    const suite=defineIsolationSuite(await (maker as SuiteModuleFactory)({
+      profile:'node-cooperative-isolation-v1',seed:input.seed,
+    }));
+    const manifest=describeTrial(suite,request.scenarioId,request.operationIds,request.calibrationId);
+    if(manifest.definitionDigest!==request.definitionDigest) return {kind:'mismatch'};
+    if(input.sourceDigest!==undefined){
+      const actual=await identifySources(suite);
+      if(!actual.verified||input.sourceDigest!==actual.digest) return {kind:'mismatch'};
+    }
+    if(abort.signal.aborted) return {kind:'cancelled'};
+    const result=await runTrial(manifest.scenario,manifest.scenario.worlds[request.world],limits,abort.signal,
+      request.schedule,request.expectedAdapter,request.expectedDigests,async trial=>{
+        const frame=encode({kind:'checkpoint',trial:portable(trial)});
+        if(Buffer.byteLength(frame)>profileCaps.workerFrameBytes) return;
+        seq++;
+        // Wait only outside the subject callbacks. No callback carries an acknowledgment
+        // or restores subject async context.
+        await new Promise<void>((resolve,reject)=>{
+          channel.write(frame,error=>error?reject(error):resolve());
+        });
+      });
+    const response={kind:'trial',trial:portable(result)};
+    return Buffer.byteLength(encode(response))>trialOutputCap(limits)+256?{kind:'limit'}:response;
+  } catch {
+    return {kind:abort.signal.aborted?'cancelled':'mismatch'};
+  }
+}
+
+void run().then(body=>channel.end(encode(body),'utf8')).catch(()=>process.exit(1));

@@ -1,0 +1,42 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {fileURLToPath} from 'node:url';
+import {runIsolationSuite,replayIsolationSuite,validateIsolationReport} from '../dist/index.js';
+import projectionControl from '../fixtures/projection-control.mjs';
+
+test('generates and reduces a data-only witness, then replays the same signature through SDK and CLI',async t=>{
+  const run=await runIsolationSuite(projectionControl(),{shrink:true,limits:{maxSchedules:1,lateObservationMs:0}});
+  assert.equal(run.verdict,'violation');
+  assert.equal(run.completed,false);
+  assert.equal(run.details.identity.sourceCoverage,'declared-files-and-lockfile');
+  validateIsolationReport(run);
+  assert.equal(run.witnesses.length,2);
+  const w=run.witnesses[0];
+  assert.notEqual(w.planDigest,w.reducedPlanDigest);
+  assert.equal(w.targetFindingCode,'PRIVATE_DATA_INFLUENCE');
+  assert.equal(w.minimality,'one-operation-minimal-tested');
+  assert.deepEqual(w.operationIds,['alpha','beta']);
+  assert.equal(run.details.reduction[0].acceptedCandidates,1);
+  const repeated=await replayIsolationSuite(projectionControl(),w);
+  assert.equal(repeated.verdict,'violation');
+  assert.ok(repeated.findings.some(f=>JSON.stringify(f.signature)===JSON.stringify(w.targetSignature)));
+  assert.doesNotMatch(JSON.stringify(repeated),/other-a|other-b/);
+  const bad={...w,sourceDigest:'a'.repeat(64)};
+  await assert.rejects(replayIsolationSuite(projectionControl(),bad),{code:'REPLAY_MISMATCH'});
+  const dir=mkdtempSync(join(tmpdir(),'tenant-positive-replay-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const saved=join(dir,'witness.json');
+  writeFileSync(saved,JSON.stringify(w));
+  const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
+  const suite=fileURLToPath(new URL('../fixtures/projection-control.mjs',import.meta.url));
+  const proj=fileURLToPath(new URL('..',import.meta.url));
+  const result=spawnSync(process.execPath,[cli,'replay',saved,'--suite',suite,'--json'],
+    {encoding:'utf8',cwd:proj,timeout:20000});
+  assert.equal(result.status,1,result.stderr+result.stdout);
+  const report=validateIsolationReport(JSON.parse(result.stdout));
+  assert.equal(report.details.identity.executor,'subprocess');
+});
