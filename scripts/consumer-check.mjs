@@ -1,12 +1,19 @@
 // Check the already built npm package as an actual, isolated consumer.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {
-  existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync,
+  existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync,
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import {delimiter, dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+
+const args = process.argv.slice(2);
+assert(args.length === 0 || (args.length === 4 && args[0] === '--tarball' &&
+  args[2] === '--sha256' && /^[a-f0-9]{64}$/u.test(args[3])),
+  'Usage: node scripts/consumer-check.mjs [--tarball <local.tgz> --sha256 <hex>]');
+const exact = args.length === 0 ? undefined : {path: resolve(args[1]), digest: args[3]};
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const manifest = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8'));
@@ -40,9 +47,26 @@ try {
   const env = {...process.env, npm_config_cache: join(temp, 'npm-cache')};
   delete env.NODE_PATH; // do not accidentally satisfy imports from a global installation
   const npm = (args, cwd) => node([npmCli, ...args], cwd, env);
-  const packs = JSON.parse(npm(['pack', '--ignore-scripts', '--json', '--pack-destination', temp], repo));
+  let requestedTarball;
+  if (exact) {
+    const info = lstatSync(exact.path);
+    assert(info.isFile() && info.size <= 8 * 1024 * 1024, 'Expected a bounded regular tarball file.');
+    const bytes = readFileSync(exact.path);
+    assert(bytes.length <= 8 * 1024 * 1024, 'Tarball exceeds the verification budget.');
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), exact.digest, 'Tarball SHA-256 mismatch.');
+    // Inspect and install an immutable-for-this-run copy of the exact checked bytes.
+    requestedTarball = join(temp, 'exact-package.tgz');
+    writeFileSync(requestedTarball, bytes, {flag: 'wx'});
+  }
+  const packs = JSON.parse(requestedTarball ?
+    npm(['pack', '--ignore-scripts', '--offline', '--dry-run', '--json', requestedTarball], temp) :
+    npm(['pack', '--ignore-scripts', '--json', '--pack-destination', temp], repo));
   assert.equal(packs.length, 1);
   const [pack] = packs;
+  const tarball = requestedTarball ?? resolve(temp, pack.filename);
+  const packedBytes = readFileSync(tarball);
+  const sha256 = createHash('sha256').update(packedBytes).digest('hex');
+  assert.equal('sha512-' + createHash('sha512').update(packedBytes).digest('base64'), pack.integrity);
   assert.equal(pack.name, manifest.name);
   assert.equal(pack.version, manifest.version);
   assert.match(pack.integrity, /^sha512-/u);
@@ -61,7 +85,7 @@ try {
 
   writeFileSync(join(temp, 'package.json'), JSON.stringify({name: 'tenant-roulette-smoke-consumer', private: true, version: '0.0.0'}));
   npm(['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock',
-    resolve(temp, pack.filename)], temp);
+    tarball], temp);
 
   const spec = JSON.stringify(manifest.name);
   const http = JSON.stringify(`${manifest.name}/node-http`);
@@ -72,6 +96,7 @@ try {
   `;
   writeFileSync(join(temp, 'consumer.mjs'), `
     import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
     import * as api from ${spec};
     import * as http from ${http};
     ${runtimeCheck}
@@ -137,7 +162,7 @@ try {
 
   console.log(JSON.stringify({
     gate: 'packed-consumer', package: `${pack.name}@${pack.version}`, integrity: pack.integrity,
-    node: process.version, platform: process.platform, arch: process.arch, packedFiles: entries.length,
+    sha256, exactArtifact: Boolean(exact), node: process.version, platform: process.platform, arch: process.arch, packedFiles: entries.length,
     checks: {offlineInstall: true, esm: true, commonJsDynamicImport: true, projectCompilerTypes: true,
       schemaExports: schemas.length, cliHelp: true, installedExample: true},
   }));
