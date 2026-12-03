@@ -1,6 +1,7 @@
 // Internal one-worker transport for explicitly selected trusted local test code.
 import { createWriteStream } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { flushWorkerLogs } from './flush-worker-logs.js';
 import * as api from './index.js';
 import { resolveLimits } from './limits.js';
 import { identifySources } from './identity.js';
@@ -60,7 +61,8 @@ async function run(): Promise<unknown> {
   return {type:'report',report};
 }
 
-void run().catch(failure).then((message) => {
+void run().catch(failure).then(async (message) => {
+  await flushWorkerLogs();
   const channel = createWriteStream('', { fd: 3, autoClose: true });
   channel.once('error', () => process.exit(1));
   channel.once('close', () => process.exit(0));

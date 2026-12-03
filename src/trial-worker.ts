@@ -1,6 +1,7 @@
 // Internal worker entry point for one explicitly selected, trusted defensive test fixture.
 import {createWriteStream} from 'node:fs';
 import {pathToFileURL} from 'node:url';
+import {flushWorkerLogs} from './flush-worker-logs.js';
 import {identifySources} from './identity.js';
 import {requestCap,trialOutputCap,verifyEntry,type TrialWorkerInput} from './isolated-trial.js';
 import {resolveLimits,profileCaps} from './limits.js';
@@ -72,4 +73,7 @@ async function run():Promise<Record<string,unknown>>{
   }
 }
 
-void run().then(body=>channel.end(encode(body),'utf8')).catch(()=>process.exit(1));
+void run().then(async body=>{
+  await flushWorkerLogs();
+  channel.end(encode(body),'utf8');
+}).catch(()=>process.exit(1));
