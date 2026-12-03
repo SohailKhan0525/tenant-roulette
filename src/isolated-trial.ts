@@ -12,6 +12,7 @@ import type {TrialRequest,TrialRunner} from './trial-executor.js';
 import type {Trial} from './trial.js';
 import type {AdapterIdentity,Authority,FindingCode,Outcome,RunLimits,SinkSeal,Verdict} from './types.js';
 import {validateStateSnapshot} from './validation.js';
+import {workerFraming,WorkerFrameLimit} from './worker-framing.js';
 
 export const requestCap=1_048_576;
 export const entryCap=2_097_152;
@@ -182,8 +183,6 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
       {env,shell:false,stdio:['pipe','pipe','pipe','pipe'],windowsHide:true});
     const resultPipe=child.stdio[3] as Readable;
     const limit=trialOutputCap(request.limits);
-    let pending=Buffer.alloc(0);
-    let size=0;
     let checkpoint:Trial&{adapter?:AdapterIdentity}|undefined;
     let final:Record<string,unknown>|undefined;
     let sequence=0;
@@ -230,37 +229,33 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
         if(seen>profileCaps.workerLogBytes) kill(emptyTrial('inconclusive','LIMIT_REACHED'));
       }).on('error',()=>kill(emptyTrial('error','FIXTURE_ERROR')));
     }
+    const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+    const frames=workerFraming(Math.max(limit+256,profileCaps.workerFrameBytes),
+      limit+profileCaps.workerFrameBytes+512,2,line=>{
+        const frame:unknown=JSON.parse(decoder.decode(line));
+        if(!rec(frame)||frame.version!==1||frame.attempt!==attempt||frame.role!==role||
+           frame.seq!==sequence+1||final) return protocolError();
+        sequence++;
+        if(frame.kind==='checkpoint') {
+          if(sequence!==1||line.length>profileCaps.workerFrameBytes) return protocolError();
+          const candidate=decode(frame.trial,request);
+          if(candidate.status!=='violation'||candidate.dispose!=='unknown'||!candidate.initialState)
+            return protocolError();
+          checkpoint=candidate;
+        }else{
+          if(line.length>limit+256) return protocolError();
+          final=frame;
+        }
+      });
     resultPipe.on('data',(chunk:Buffer)=>{
       if(stopped) return;
-      size+=chunk.length;
-      if(size>limit+profileCaps.workerFrameBytes+512){
-        kill(emptyTrial('inconclusive','LIMIT_REACHED'));
-        return;
-      }
-      pending=Buffer.concat([pending,chunk]);
-      for(;;) {
-        const end=pending.indexOf(10);
-        if(end<0) break;
-        const line=pending.subarray(0,end);
-        pending=pending.subarray(end+1);
-        try{
-          const frame:unknown=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(line));
-          if(!rec(frame)||frame.version!==1||frame.attempt!==attempt||frame.role!==role||
-             frame.seq!==sequence+1||final) return protocolError();
-          sequence++;
-          if(frame.kind==='checkpoint') {
-            if(sequence!==1||line.length>profileCaps.workerFrameBytes) return protocolError();
-            const candidate=decode(frame.trial,request);
-            if(candidate.status!=='violation'||candidate.dispose!=='unknown'||!candidate.initialState)
-              return protocolError();
-            checkpoint=candidate;
-          }else{
-            if(line.length>limit+256) return protocolError();
-            final=frame;
-          }
-        }catch{
-          invalidFrames=true;checkpoint=undefined;kill(emptyTrial('error','FIXTURE_ERROR'));return;
+      try{frames.push(chunk);}
+      catch(error){
+        if(error instanceof WorkerFrameLimit&&error.budget!=='count'){
+          kill(emptyTrial('inconclusive','LIMIT_REACHED'));
+          return;
         }
+        invalidFrames=true;checkpoint=undefined;kill(emptyTrial('error','FIXTURE_ERROR'));
       }
     }).on('error',()=>kill(emptyTrial('error','FIXTURE_ERROR')));
     child.once('error',()=>kill(emptyTrial('error','FIXTURE_ERROR')));
@@ -269,7 +264,7 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
       if(stopped) return done(recover(stopped));
       if(code!==0) return done(recover(aborting?cancelling():emptyTrial('error','FIXTURE_ERROR')));
       try{
-        if(pending.length!==0||!final){
+        if(frames.incomplete||!final){
           return done(recover(aborting?cancelling():emptyTrial('error','FIXTURE_ERROR')));
         }
         if(final.kind==='mismatch') return done(recover(emptyTrial('inconclusive','REPLAY_INCOMPATIBLE')));
