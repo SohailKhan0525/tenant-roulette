@@ -510,3 +510,18 @@ residual growth. Exploratory heap captures showed Node signal-finalization
 bookkeeping in some captures but not consistently after idling. Do not infer
 that those records account for all remaining retention, and avoid publishing
 the raw process heap snapshots. The memory gate remains open.
+
+### Further diagnostics
+
+A same-work, alternate-order local experiment replacing only HTTP signal
+composition with disposable listeners did not reduce matched settled heap.
+The two stock runs gained 552232 and 548864 bytes; the two experimental
+runs gained 563936 and 559904 bytes. No runtime change from that experiment
+was retained.
+
+One long normal run gained 694288 settled bytes over 1,000 runs and showed
+slower growth after the first few hundred cycles. An exploratory 300-cycle
+run with V8 optimization disabled gained 30600 settled bytes with the same
+verified work, but took longer per cycle. This is evidence that runtime warmup
+and timing may contribute, not proof that all normal retention is explained.
+Do not require experimental flags in production. [Raw diagnostic series](../bench/recorded-heap-diagnostics-linux-node24.json).

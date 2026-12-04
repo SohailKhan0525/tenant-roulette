@@ -11,7 +11,7 @@ const transport=process.argv[2];
 assert(['direct','loopback'].includes(transport),'Choose direct or loopback');
 const limits={maxSchedules:1,lateObservationMs:0};
 const warmups=10, cycles=Number(process.argv[3]??100);
-assert([100,300].includes(cycles),'Choose 100 or 300 measured cycles');
+assert([100,300,1000].includes(cycles),'Choose 100, 300, or 1000 measured cycles');
 const idleMs=process.argv[4]==='--idle-check'?1500:0;
 const expected={trials:6, completedSchedules:2, observedOperations:12, observedReceipts:24,
   incompleteTrials:0, invalidTrials:0};
