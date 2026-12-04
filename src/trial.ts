@@ -55,7 +55,8 @@ const cloneOutcome=(value:unknown,maxBytes:number):Outcome=>{
 export async function runTrial(scenario:ScenarioSpec, world:World, limits:RunLimits,
     signal:AbortSignal, schedule:Pick<ScheduleOptions,'strategy'|'seed'|'replay'>,
     requiredAdapter?:AdapterIdentity,expectedDigests?:Readonly<Record<string,string>>,
-    retainEvidence?:(stage:TrialCheckpoint,trial:Trial&{adapter?:AdapterIdentity})=>Promise<void>):Promise<Trial & {adapter?:AdapterIdentity}> {
+    retainEvidence?:(stage:TrialCheckpoint,trial:Trial&{adapter?:AdapterIdentity})=>Promise<void>,
+    retainSetup?:(state:StateSnapshot,adapter:AdapterIdentity)=>Promise<void>):Promise<Trial & {adapter?:AdapterIdentity}> {
   const startedAt=Date.now();
   const timeLeft=()=>limits.trialTimeoutMs-(Date.now()-startedAt);
   const bus=collectors(scenario,limits);
@@ -97,6 +98,13 @@ export async function runTrial(scenario:ScenarioSpec, world:World, limits:RunLim
     }
     result.initial='verified';
     result.initialState=initial;
+    if(retainSetup){
+      const remaining=Math.min(200,timeLeft()-limits.disposeTimeoutMs);
+      if(remaining>0) try {
+        // Setup transport is bounded and never runs inside fixture callbacks.
+        await bound(()=>retainSetup(initial,live.adapter),remaining,trialSignal);
+      }catch{/* An undelivered setup record does not create a retained fact. */}
+    }
     const execution=await runSchedule(scenario.operations.map(op=>({
       id:op.id,requires:op.requires,async invoke(checkpoint) {
         const ticket=bus.newTicket(op);

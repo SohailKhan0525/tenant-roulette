@@ -302,3 +302,49 @@ test('worker-local writes become recoverable only after a validated checkpoint',
     });
   }
 });
+
+test('an early accepted setup survives exit with no invented operations or findings',async t=>{
+  const {describeSetup}=await import('../dist/trial-executor.js');
+  const {dir,path}=files(t,'');
+  const marker=join(dir,'invoked');
+  writeFileSync(path,imports+`
+    import {writeFileSync} from 'node:fs';
+    export default function(){
+      const suite=fixtureSuite(),scenario=suite.scenarios[0],make=scenario.createFixture;
+      scenario.createFixture=ctx=>({...make(ctx),invoke(){
+        writeFileSync(${JSON.stringify(marker)},'started');process.exit(17);
+      }});
+      return suite;
+    }
+  `);
+  const scenario=fixtureSuite().scenarios[0];
+  const world=scenario.worlds.baseline;
+  const expectedSetup=describeSetup(scenario,world);
+  const runner=makeIsolatedTrialRunner(path,1);
+  const outcome=await runner({...request,expectedSetup},controls());
+  assert.equal(existsSync(marker),true);
+  assert.equal(outcome.status,'error');
+  assert.equal(outcome.initial,'verified');
+  assert.equal(outcome.dispose,'unknown');
+  assert.equal(outcome.final,undefined);
+  assert.deepEqual({...outcome.initialState.privateData},{...world.privateData});
+  assert.deepEqual(outcome.events,[]);
+  assert.equal(outcome.responses.size,0);
+  assert.ok(outcome.findings.every(f=>!f.violation));
+  const {adjudicateCompletedTrial}=await import('../dist/adjudicate.js');
+  const verified=adjudicateCompletedTrial(outcome,scenario,world,request.limits);
+  assert.equal(verified.initial,'verified');
+  assert.equal(verified.status,'inconclusive');
+});
+
+test('setup for a different expected world is rejected, not retained',async t=>{
+  const {describeSetup}=await import('../dist/trial-executor.js');
+  const {path}=files(t,imports+'export default fixtureSuite;');
+  const scenario=fixtureSuite().scenarios[0];
+  const outcome=await makeIsolatedTrialRunner(path,1)({...request,
+    expectedSetup:describeSetup(scenario,scenario.worlds.variant)},controls());
+  assert.equal(outcome.status,'error');
+  assert.equal(outcome.initial,'not-run');
+  assert.equal(outcome.initialState,undefined);
+  assert.deepEqual(outcome.events,[]);
+});

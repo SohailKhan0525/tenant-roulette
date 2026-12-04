@@ -6,7 +6,7 @@ import {defineIsolationSuite} from './validation.js';
 import {projectedView, runTrial, type Trial} from './trial.js';
 import {proofSummary} from './evidence-summary.js';
 import {adjudicateCompletedTrial} from './adjudicate.js';
-import {describeTrial,type TrialRunner} from './trial-executor.js';
+import {describeSetup,describeTrial,type TrialRunner} from './trial-executor.js';
 import {digestJson, digestReplayPlan, parseReplayWitness} from './witness.js';
 import version from './version.js';
 import {TenantRouletteError,type AdapterIdentity,type CalibrationKind,type CalibrationRecord,
@@ -125,6 +125,9 @@ async function execute(suite:IsolationSuite,options:RunOptions,witness?:ReplayWi
     let scenarioComplete=0;
     let seal=true, reset=true;
     const gates=new Map<string,import('./types.js').GateKey>();
+    const setup=trialRunner?{
+      baseline:describeSetup(s,s.worlds.baseline),variant:describeSetup(s,s.worlds.variant),
+    }:undefined;
     const evaluate=async(role:TrialRecord['role'],variant:boolean,index:number,
         opts:Parameters<typeof runTrial>[4],override?:ScenarioSpec,calibrationId?:string):Promise<AttachedTrial|undefined>=>{
       if(!budget()){stopReason='LIMIT_REACHED';return undefined;}
@@ -134,6 +137,7 @@ async function execute(suite:IsolationSuite,options:RunOptions,witness?:ReplayWi
       let result=trialRunner
         ? await trialRunner({scenarioId:s.id,operationIds:idsForTrial,world:variant?'variant':'baseline',
             definitionDigest:describeTrial(suite,s.id,idsForTrial,calibrationId).definitionDigest,
+            ...(setup?{expectedSetup:variant?setup.variant:setup.baseline}:{}),
             limits,schedule:opts,...(calibrationId?{calibrationId}:{}),
             ...(adapter?{expectedAdapter:adapter}:{}),
             ...(witness?{expectedDigests:witness.adapterDigests}:{})},signal)

@@ -1,11 +1,11 @@
 # tenant-roulette: development verification
 
-**Development only; not 1.0 or release ready.** Version 0.0.0-dev.2. The current Linux smoke archive has SHA-256 `e7fe71edfe838a721e2a2825b9ee2a00ff053098147a8d614385e3a584d606e0`.
+**Development only; not 1.0 or release ready.** Version 0.0.0-dev.2. The current Linux smoke archive has SHA-256 `9525ff0e64acddaeb37b4322893e190923929857210af668aa7e7f9e3a3558d1`.
 
 | Requirement | State | Evidence |
 |---|---|---|
-| Current Linux tests | passed | 80/80 on Node 24.22.3 x64 with the evidence recovery test; 77-test package source already passed run #5. |
-| Cross-platform development matrix | passed with one documented Windows skip | Run #5 verified all nine combinations for the current packed source. The exact 1.0 matrix remains pending. |
+| Current Linux tests | passed | 82/82 on Node 24.22.3 x64 with the new setup evidence frame. |
+| Cross-platform development matrix | passed with one documented Windows skip | Run #5 verified all nine combinations for the preceding packed source. The exact 1.0 matrix remains pending. |
 | Packed consumer | passed for development | All nine jobs produced the same 86-file archive and installed it offline with scripts off. ESM, CJS dynamic import, types, schemas, CLI and example passed. |
 | Fresh supervised process per trial | passed on Linux | Fresh state, source mismatch, watchdog and cancellation tested. |
 | Owner-approved substitute for historical comparison | passed on Linux | Independent synthetic control, calibration, witness replay and retained observations. No historical exploit attempted. |
@@ -152,8 +152,24 @@ required coverage is not provided. Ten trials and twenty operations ran.
 A local regression repeats the same three ordinary writes to their own records
 and ends the worker at two different points. If it exits before sending the
 pre-drain checkpoint, the supervisor neither invents a finding nor recovers
-the unsent receipts. If it exits during drain, the validated checkpoint retains
+the unsent receipts. Verified early setup, when sent, is separate. If it exits during drain, the validated checkpoint retains
 six receipts and the directly evidenced excess write finding. The final
 snapshot is still absent and disposal remains unknown. This verifies that
 limited boundary; it does not establish event-by-event streaming, persistent
 recovery after supervisor exit, or paired-world proof after interruption.
+
+## Bounded early setup retention
+
+The CLI now supplies an expected synthetic world digest and expected inspector
+identities. Before starting fixture operations, the worker can send a bounded
+readback snapshot. The supervisor checks the envelope, expected world digest,
+zero receipt watermarks and inspector sources before acknowledging the frame.
+The optional send waits for at most 200 ms outside any fixture callback.
+On worker exit an accepted frame preserves only verified setup: it supplies
+no operation receipts, final snapshot, or clean verdict. The existing supervisor
+also independently verifies the retained snapshot against the selected world.
+Tests verify both recovery after a worker exits at its first invocation and
+rejection of a snapshot for the wrong expected world. Oversized or unsent setup
+messages are not retained. The new 86-file development archive installed offline
+on Linux. This revision still needs a fresh OS matrix and does not stream
+individual operations or provide durable supervisor recovery.

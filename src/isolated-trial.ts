@@ -5,12 +5,12 @@ import {open,realpath,stat} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import type {Readable,Writable} from 'node:stream';
 import {fileURLToPath} from 'node:url';
-import {cloneJson} from './json.js';
+import {cloneJson,equalJson} from './json.js';
 import {profileCaps,resolveLimits} from './limits.js';
 import {verdicts} from './report.js';
-import type {TrialRequest,TrialRunner} from './trial-executor.js';
+import {setupDigest,type TrialRequest,type TrialRunner} from './trial-executor.js';
 import type {Trial,TrialCheckpoint} from './trial.js';
-import type {AdapterIdentity,Authority,FindingCode,Outcome,RunLimits,SinkSeal,Verdict} from './types.js';
+import type {AdapterIdentity,Authority,FindingCode,Outcome,RunLimits,SinkSeal,StateSnapshot,Verdict} from './types.js';
 import {validateStateSnapshot} from './validation.js';
 import {workerFraming,WorkerFrameLimit} from './worker-framing.js';
 
@@ -46,7 +46,7 @@ const isCount=(x:unknown,max:number):x is number=>typeof x==='number'&&Number.is
 const isDigest=(x:unknown):x is string=>typeof x==='string'&&digest.test(x);
 const protocolError=()=>{throw Error('Invalid bounded worker envelope');};
 export const trialOutputCap=(limits:RunLimits):number=>Math.min(
-  profileCaps.workerBufferedBytes-2*profileCaps.workerFrameBytes-512,limits.maxObservationBytesPerTrial);
+  profileCaps.workerBufferedBytes-3*profileCaps.workerFrameBytes-512,limits.maxObservationBytesPerTrial);
 
 export async function verifyEntry(input:string):Promise<{path:string;entryDigest:string}> {
   if(!local(input)||!moduleExtension.test(input)) return protocolError();
@@ -184,6 +184,7 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
     const resultPipe=child.stdio[3] as Readable;
     const acknowledgments=child.stdio[4] as Writable;
     const limit=trialOutputCap(request.limits);
+    let setup:{state:StateSnapshot;adapter:AdapterIdentity}|undefined;
     let checkpoint:Trial&{adapter?:AdapterIdentity}|undefined;
     let checkpointStage:TrialCheckpoint|undefined;
     let final:Record<string,unknown>|undefined;
@@ -193,7 +194,9 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
     const recover=(stop:Trial):Trial&{adapter?:AdapterIdentity}=>checkpoint&&!invalidFrames
       ?{...checkpoint,dispose:'unknown',status:'violation',
         findings:[...checkpoint.findings,{code:'FIXTURE_ERROR',violation:false},...stop.findings]}
-      :stop;
+      :setup&&!invalidFrames
+        ?{...stop,initial:'verified',initialState:setup.state,adapter:setup.adapter,dispose:'unknown'}
+        :stop;
     let stopped:Trial|undefined;
     let closeTimer:ReturnType<typeof setTimeout>|undefined;
     let grace:ReturnType<typeof setTimeout>|undefined;
@@ -233,12 +236,25 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
     }
     const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
     const frames=workerFraming(Math.max(limit+256,profileCaps.workerFrameBytes),
-      limit+2*profileCaps.workerFrameBytes+512,3,line=>{
+      limit+3*profileCaps.workerFrameBytes+512,4,line=>{
         const frame:unknown=JSON.parse(decoder.decode(line));
         if(!rec(frame)||frame.version!==1||frame.attempt!==attempt||frame.role!==role||
            frame.seq!==sequence+1||final) return protocolError();
         sequence++;
-        if(frame.kind==='checkpoint') {
+        if(frame.kind==='setup'){
+          const expected=request.expectedSetup;
+          if(!expected||sequence!==1||line.length>=profileCaps.workerFrameBytes||!adapter(frame.adapter)||
+             (request.expectedAdapter&&!equalJson(frame.adapter,request.expectedAdapter))||
+             (request.expectedDigests&&request.expectedDigests[frame.adapter.id]!==frame.adapter.sourceDigest))
+            return protocolError();
+          const state=validateStateSnapshot(frame.snapshot);
+          if(setupDigest(state)!==expected.digest||Object.values(state.receiptWatermarks).some(n=>n!==0)||
+             expected.inspectors.some(p=>!state.provenance.some(o=>
+               o.source==='state-inspector'&&o.adapterId===p.adapterId&&o.surface===p.surface)))
+            return protocolError();
+          setup={state,adapter:frame.adapter};
+          acknowledgments.write(Buffer.from([sequence]));
+        }else if(frame.kind==='checkpoint') {
           if(line.length>profileCaps.workerFrameBytes||
              (frame.stage!=='before-drain'&&frame.stage!=='before-dispose')||
              checkpointStage==='before-dispose'||checkpointStage===frame.stage) return protocolError();

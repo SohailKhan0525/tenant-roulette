@@ -1,7 +1,21 @@
 import type {ScheduleOptions} from './scheduler.js';
 import type {Trial} from './trial.js';
-import {TenantRouletteError,type AdapterIdentity,type IsolationSuite,type RunLimits,type ScenarioSpec} from './types.js';
+import {TenantRouletteError,type AdapterIdentity,type IsolationSuite,type RunLimits,type ScenarioSpec,type StateSnapshot,type World} from './types.js';
 import {digestJson,digestReplayPlan} from './witness.js';
+
+export interface ExpectedSetup {
+  readonly digest:string;
+  readonly inspectors:readonly {adapterId:string;surface:string}[];
+}
+export function setupDigest(value:World|StateSnapshot):string {
+  return digestJson({publicData:value.publicData,privateData:value.privateData,
+    sinkState:'initialSinkState' in value?value.initialSinkState:value.sinkState});
+}
+export function describeSetup(scenario:ScenarioSpec,world:World):ExpectedSetup {
+  return {digest:setupDigest(world),inspectors:scenario.sinks.map(sink=>({
+    adapterId:sink.adapter.id,surface:`effect:${sink.id}`,
+  }))};
+}
 
 export type TrialSchedule=Pick<ScheduleOptions,'strategy'|'seed'|'replay'>;
 export interface TrialRequest {
@@ -12,6 +26,7 @@ export interface TrialRequest {
   readonly definitionDigest:string;
   readonly limits:RunLimits;
   readonly schedule:TrialSchedule;
+  readonly expectedSetup?:ExpectedSetup;
   readonly expectedAdapter?:AdapterIdentity;
   readonly expectedDigests?:Readonly<Record<string,string>>;
 }
