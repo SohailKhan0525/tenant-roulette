@@ -153,3 +153,42 @@ test('suite deadline releases the controller and active trial loopback listeners
     await new Promise((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
   }
 });
+
+test('CLI caps trial evidence at 48 findings without undercounting omitted ordinary receipts', t => {
+  const fixture = new URL('../fixtures/memory-suite.mjs', import.meta.url).href;
+  for (const count of [48, 49]) {
+    const entry = source(temp(t), `import {fixtureSuite} from ${JSON.stringify(fixture)};
+      export default function(){
+        const suite=fixtureSuite();
+        for(const scenario of suite.scenarios){
+          const create=scenario.createFixture;
+          for(const op of scenario.operations) op.input='private-payload-marker';
+          scenario.createFixture=ctx=>{
+            const f=create(ctx);
+            for(let i=0;i<${count};i++) ctx.observations.recordUnattributed('private-diagnostic-marker','store');
+            return f;
+          };
+        }
+        return suite;
+      }`);
+    const result = run('check', entry, '--max-schedules', '1', '--json');
+    assert.ifError(result.error);
+    assert.equal(result.status, 4);
+    assert.doesNotMatch(result.stdout + result.stderr, /private-(payload|diagnostic)-marker/);
+    const report = JSON.parse(result.stdout), details = report.details;
+    assert.equal(report.completed, false);
+    assert.equal(details.truncated, count === 49);
+    assert.equal(details.stopReason, count === 49 ? 'LIMIT_REACHED' : null);
+    assert.equal(details.trials.length, count === 49 ? 1 : 6);
+    for (const trial of details.trials) {
+      const records = details.evidence.filter(e => e.trialId === trial.id);
+      assert.equal(trial.receiptsObserved, 4);
+      assert.equal(records.length, 48);
+      assert.ok(records.every(e => e.safeSummary === 'UNATTRIBUTED_EFFECT' && e.kind === 'lifecycle'));
+      assert.deepEqual(trial.evidenceIds, records.map(e => e.id));
+      const findings = report.findings.filter(f => trial.findingIds.includes(f.id));
+      assert.deepEqual(findings.flatMap(f => f.evidenceIds), trial.evidenceIds);
+    }
+    assert.equal(details.omittedBenignEvidenceRecords, 4 * details.trials.length);
+  }
+});

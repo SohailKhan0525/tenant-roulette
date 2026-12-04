@@ -674,3 +674,21 @@ read/write/read interval went from 2.301 ms to 1.910 ms; the maximum went
 from 2.543 ms to 7.573 ms. Both versions confirmed 12/12 local controls.
 These timings exclude IPC and the final acknowledgment and establish no
 improvement on Windows or at worst case. The observation deadline is unchanged.
+
+[Run #22](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47345678117)
+passed all nine jobs after the SQLite fixture changes, including all three
+Windows Node versions. All jobs checked the same 93-file development
+archive, SHA-256
+`c4fc1a500da1d609c6e726d17e6cdfd375029a461ad284c8fac0b751a32cde36`.
+This is one passing cross-platform run, not a bound on future timing or
+verification of a 1.0 archive.
+
+## Trial evidence count and redaction boundary
+
+An actual CLI regression generates 48 and 49 synthetic lifecycle findings
+per trial. At 48, all 48 summaries per trial remain linked without truncation.
+At 49, the first trial retains 48 summaries and reports `LIMIT_REACHED`.
+All eligible ordinary receipts omitted from the report are counted, rather
+than subtracting unrelated lifecycle summaries from receipt counts. Neither
+synthetic raw string appears in stdout or stderr. The separate serialized
+report byte ceiling remains outside this exact boundary test.

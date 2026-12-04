@@ -202,7 +202,14 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
             f.expectedActorId,f.observedActorId,[proof.id]).id);
         });
       }
-      omitted+=Math.max(0,result.events.length-proofs.length);
+      // Lifecycle summaries do not represent receipts, and several findings can cite one receipt.
+      const diagnosed=new Set<string>();
+      for(const {effect} of result.findings){
+        if(effect)diagnosed.add(`${effect.sinkId}:${effect.receiverSequence}`);
+      }
+      for(const {effect} of result.events){
+        if(!diagnosed.has(`${effect.sinkId}:${effect.receiverSequence}`))omitted++;
+      }
       operations+=result.started;receipts+=result.events.length;
       trials.push({id,scenarioId:s.id,worldId:world.id,role,scheduleId:`schedule-${index}`,
         verdict:result.status,initialStateStatus:result.initial,drainStatus:result.drain,
