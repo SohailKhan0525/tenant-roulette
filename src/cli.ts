@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { lstat, link, open, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, parse, resolve } from 'node:path';
-import { Readable } from 'node:stream';
+import type { Readable, Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { defaults, profileCaps, resolveLimits } from './limits.js';
 import { parseReplayWitness } from './witness.js';
@@ -167,8 +167,11 @@ function supervise(suite: string, options: RunOptions, limits: Readonly<RunLimit
     }
     // No shell, no inherited loaders/inspect flags, no arbitrary executable selected by input.
     const child = spawn(process.execPath, ['--max-old-space-size=256', fileURLToPath(new URL('./cli-worker.js', import.meta.url))],
-      { stdio: ['pipe', 'pipe', 'pipe', 'pipe'], env, windowsHide: true, detached: process.platform !== 'win32' });
+      { stdio: ['pipe', 'pipe', 'pipe', 'pipe', 'pipe'], env, windowsHide: true, detached: process.platform !== 'win32' });
     const wire = child.stdio[3] as Readable;
+    const cancellation = child.stdio[4] as Writable;
+    cancellation.on('error', () => { /* The bounded hard-stop timer remains active. */ });
+    child.once('exit', () => cancellation.destroy());
     const buffers: Buffer[] = [];
     let bytes = 0;
     let stop: Message | undefined;
@@ -191,16 +194,19 @@ function supervise(suite: string, options: RunOptions, limits: Readonly<RunLimit
     function kill(message: Message,graceful=false): void {
       if (stop) return;
       stop = message;
-      if(graceful&&process.platform!=='win32'){
-        signalOwned('SIGTERM');
-        graceTimer=setTimeout(()=>signalOwned('SIGKILL'),350);
-      }else signalOwned('SIGKILL');
+      if (graceful) {
+        // Give the supervisor time to reap its own trial process on every OS.
+        // A pipe works on Windows without assuming SIGTERM is catchable there.
+        cancellation.end(Buffer.from([1]));
+        graceTimer = setTimeout(() => signalOwned('SIGKILL'),650);
+      } else signalOwned('SIGKILL');
       // The process normally closes promptly. Do not hang forever on inherited pipe handles.
       closingTimer = setTimeout(() => {
         child.stdout?.destroy();
         child.stderr?.destroy();
         child.stdin?.destroy();
         wire.destroy();
+        cancellation.destroy();
         child.unref();
         cleanup();
         resolveMessage(message);

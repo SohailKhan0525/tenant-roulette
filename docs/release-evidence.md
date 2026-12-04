@@ -1,11 +1,11 @@
 # tenant-roulette: development verification
 
-**Development only; not 1.0 or release ready.** Version 0.0.0-dev.2. The current Linux smoke archive has SHA-256 `f36e5e7c8bd336fcace7919b583089e2612721702b662e6e9b384df6edc130b7`.
+**Development only; not 1.0 or release ready.** Version 0.0.0-dev.2. The current Linux smoke archive has SHA-256 `e7fe71edfe838a721e2a2825b9ee2a00ff053098147a8d614385e3a584d606e0`.
 
 | Requirement | State | Evidence |
 |---|---|---|
-| Current Linux tests | passed | 76/76 on Node 24.22.3 x64 after adding two tests; the prior 74-test source also ran on Node 22.23.5 and 26.14.0. |
-| Cross-platform development matrix | passed with one documented Windows skip | Run #4 verified all nine combinations for the packed source. The exact 1.0 matrix remains pending. |
+| Current Linux tests | passed | 77/77 on Node 24.22.3 x64 for the new CLI cancellation channel. |
+| Cross-platform development matrix | passed with one documented Windows skip | Run #4 verified all nine combinations for the previous packed source. The exact 1.0 matrix remains pending. |
 | Packed consumer | passed for development | All nine jobs produced the same 86-file archive and installed it offline with scripts off. ESM, CJS dynamic import, types, schemas, CLI and example passed. |
 | Fresh supervised process per trial | passed on Linux | Fresh state, source mismatch, watchdog and cancellation tested. |
 | Owner-approved substitute for historical comparison | passed on Linux | Independent synthetic control, calibration, witness replay and retained observations. No historical exploit attempted. |
@@ -30,7 +30,7 @@ Run [#3](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47186372
 
 The consumer check can also accept the exact candidate: `node scripts/consumer-check.mjs --tarball ./package.tgz --sha256 <64-lowercase-hex>`. This path checks the digest, inspects the file without scripts or network and installs that same verified copy. On Linux, the matching dev archive passed and an incorrect digest was rejected before installation.
 
-Run [#4](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47305294027), commit `f0f5b3587d7ec290e0aabda546d6196d6ce48844`, passed all nine jobs. Linux x64 and macOS arm64 passed 74 tests each; Windows x64 passed 73 per job with one intentional skip for POSIX `SIGTERM`. Versions were Node 22.23.5, 24.23.0, and 26.14.0 on each platform. Every job built and installed the identical 86-file development archive with SHA-256 `f36e5e7c8bd336fcace7919b583089e2612721702b662e6e9b384df6edc130b7`. The identical observed digest does not establish a final release or Windows descendant-process cleanup.
+Run [#4](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47305294027), commit `f0f5b3587d7ec290e0aabda546d6196d6ce48844`, passed all nine jobs. Linux x64 and macOS arm64 passed 74 tests each; Windows x64 passed 73 per job with one intentional skip for POSIX `SIGTERM`. Versions were Node 22.23.5, 24.23.0, and 26.14.0 on each platform. Every job built and installed the identical earlier 86-file development archive with SHA-256 `f36e5e7c8bd336fcace7919b583089e2612721702b662e6e9b384df6edc130b7`. The identical observed digest does not establish a final release or Windows descendant-process cleanup.
 
 ## Checkpoint retention and measured benchmarks
 
@@ -67,7 +67,7 @@ A separate test verifies 100 owned loopback sockets close and their state dispos
 
 A separate Codex Cloud run found that a pending filesystem read could keep the trial worker alive when the supervisor withheld its last acknowledgment. The worker now uses a closable pipe reader. Local regression coverage includes accepted, absent, incorrect and closed-pipe acknowledgments, and signal cancellation on Linux. The POSIX signal case is intentionally skipped on Windows; it does not establish Windows cancellation or process-tree behavior.
 
-With a normal `0022` umask, the current exact development archive installed and passed the local consumer checks. Codex Cloud's checkout under `0077` created regular files with mode `0600`, changing the archive digest without changing source bytes. On the earlier development build, packing a private staging copy with normalized regular file permissions reproduced the expected digest. Run #4 later reproduced this development archive across all nine jobs. The exact 1.0 artifact has not been verified.
+With a normal `0022` umask, the earlier exact development archive installed and passed the local consumer checks. Codex Cloud's checkout under `0077` created regular files with mode `0600`, changing the archive digest without changing source bytes. On the earlier development build, packing a private staging copy with normalized regular file permissions reproduced the expected digest. Run #4 later reproduced this development archive across all nine jobs. The exact 1.0 artifact has not been verified.
 
 ## Additional release checks
 
@@ -84,3 +84,15 @@ That is not a grant to either scope; verify ownership and publish permissions
 without exposing credentials before any approved release.
 - Package version remains `0.0.0-dev.2`.
 - No publish, staged publish, public repository or announcement was made.
+
+
+## Suite-level cancellation
+
+The CLI now requests cancellation through a separate pipe before forcibly stopping
+the suite worker on a deadline or interrupt. That gives the suite worker a bounded
+window to reap its own active trial process without relying on Windows delivering
+a catchable SIGTERM. The regression test starts an actual owned trial worker and
+verifies its PID no longer exists after the suite deadline. It passed on Linux.
+The 86-file development archive with the new channel passed the exact-digest
+offline consumer check there. The new test and archive still need macOS and
+Windows verification; arbitrary unmanaged descendants are not covered.

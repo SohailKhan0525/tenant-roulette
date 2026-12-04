@@ -93,3 +93,26 @@ test('real CLI fixture yields a validated machine report, safe artifact and expl
   assert.match(explained.stdout, /^Isolation check: /);
   assert.doesNotMatch(explained.stdout, /Tenant roulette/iu);
 });
+
+test('suite deadline lets the supervisor reap its own active trial process', t => {
+  const dir = temp(t);
+  const pidFile = join(dir, 'owned-trial-pid');
+  const example = new URL('../fixtures/memory-suite.mjs', import.meta.url).href;
+  const fixture = source(dir, `
+    import {writeFileSync} from 'node:fs';
+    import {fixtureSuite} from ${JSON.stringify(example)};
+    if (process.argv[1]?.endsWith('trial-worker.js')) {
+      writeFileSync(${JSON.stringify(pidFile)}, String(process.pid), {flag:'wx'});
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,15_000);
+    }
+    export default fixtureSuite;
+  `);
+  const reply = run('check', fixture, '--json', '--max-schedules', '1',
+    '--timeout-ms', '3500', '--trial-timeout-ms', '3500');
+  assert.equal(reply.status, 4, reply.stderr + reply.stdout);
+  assert.equal(JSON.parse(reply.stdout).code, 'WORKER_DEADLINE');
+  const pid = Number(readFileSync(pidFile, 'utf8'));
+  assert.ok(Number.isSafeInteger(pid) && pid > 0 && pid !== process.pid);
+  // Signal zero only checks the PID belonging to this test's own trial worker.
+  assert.throws(() => process.kill(pid, 0), {code: 'ESRCH'});
+});

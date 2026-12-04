@@ -1,5 +1,6 @@
 // Internal one-worker transport for explicitly selected trusted local test code.
 import { createWriteStream } from 'node:fs';
+import { Socket } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import { flushWorkerLogs } from './flush-worker-logs.js';
 import * as api from './index.js';
@@ -22,6 +23,11 @@ const failure = (error: unknown) => error instanceof TenantRouletteError && inva
   : { type: 'failure', verdict: 'error', code: 'INTERNAL_ERROR' };
 
 const cancelled=new AbortController();
+const cancellation = new Socket({fd:4,readable:true,writable:false});
+cancellation.once('data', () => cancelled.abort());
+cancellation.once('end', () => cancelled.abort());
+cancellation.once('error', () => cancelled.abort());
+cancellation.unref();
 process.once('SIGINT',()=>cancelled.abort());
 process.once('SIGTERM',()=>cancelled.abort());
 
@@ -62,6 +68,7 @@ async function run(): Promise<unknown> {
 }
 
 void run().catch(failure).then(async (message) => {
+  cancellation.destroy();
   await flushWorkerLogs();
   const channel = createWriteStream('', { fd: 3, autoClose: true });
   channel.once('error', () => process.exit(1));
