@@ -15,6 +15,7 @@ interface Request {
   readonly mode: 'check' | 'replay';
   readonly options: RunOptions;
   readonly witness?: unknown;
+  readonly admitUntil: number;
 }
 const invalidCodes = new Set(['INVALID_SUITE', 'INVALID_WITNESS', 'UNSUPPORTED_PROFILE',
   'UNSUPPORTED_RUNTIME', 'SCHEMA_LIMIT', 'REPLAY_MISMATCH']);
@@ -63,7 +64,7 @@ async function run(): Promise<unknown> {
     identity.verified?identity.digest:undefined);
   const report:IsolationReport=witness
     ?await api.replayWithTrialExecutor(checked,witness,options,runner)
-    :await api.runWithTrialExecutor(checked,options,runner);
+    :await api.runWithTrialExecutor(checked,options,runner,req.admitUntil);
   return {type:'report',report};
 }
 

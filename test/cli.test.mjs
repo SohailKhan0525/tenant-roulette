@@ -96,6 +96,24 @@ test('real CLI fixture yields a validated machine report, safe artifact and expl
   assert.doesNotMatch(explained.stdout, /Tenant roulette/iu);
 });
 
+test('cooperative check returns observed coverage when its scheduling budget expires', () => {
+  const reply = run('check', 'examples/local-suite.mjs', '--seed', '1', '--json',
+    '--timeout-ms', '6000', '--trial-timeout-ms', '3500');
+  assert.equal(reply.status, 4, reply.stderr);
+  const report = JSON.parse(reply.stdout);
+  assert.equal(report.verdict, 'inconclusive');
+  assert.equal(report.completed, false);
+  assert.equal(report.details.stopReason, 'LIMIT_REACHED');
+  assert.equal(report.details.identity.limits.suiteTimeoutMs, 6000);
+  const {trials, coverage} = report.details;
+  assert.ok(report.summary.completedSchedules > 0);
+  assert.ok(report.summary.completedSchedules < report.summary.plannedSchedules);
+  assert.equal(report.summary.completedSchedules, coverage.reduce((n, c) => n + c.completedSchedules, 0));
+  assert.equal(report.summary.observedOperations, trials.reduce((n, t) => n + t.operationsStarted, 0));
+  assert.equal(report.summary.observedReceipts, trials.reduce((n, t) => n + t.receiptsObserved, 0));
+  assert.ok(report.summary.observedReceipts > 0);
+});
+
 test('suite deadline releases the controller and active trial loopback listeners', async t => {
   const dir = temp(t);
   const example = new URL('../fixtures/memory-suite.mjs', import.meta.url).href;

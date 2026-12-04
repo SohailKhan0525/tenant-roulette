@@ -45,8 +45,8 @@ export async function runIsolationSuite(input:IsolationSuite,options:RunOptions=
 }
 /** @internal */
 export async function runWithTrialExecutor(input:IsolationSuite,options:RunOptions,
-    trialRunner:TrialRunner):Promise<IsolationReport>{
-  return execute(defineIsolationSuite(input),options,undefined,undefined,trialRunner);
+    trialRunner:TrialRunner,admitUntil?:number):Promise<IsolationReport>{
+  return execute(defineIsolationSuite(input),options,undefined,undefined,trialRunner,admitUntil);
 }
 
 export async function replayIsolationSuite(input:IsolationSuite,serialized:unknown,
@@ -83,7 +83,7 @@ async function replayImplementation(input:IsolationSuite,serialized:unknown,
 }
 
 async function execute(suite:IsolationSuite,options:RunOptions,witness?:ReplayWitness,
-    replayScenario?:ScenarioSpec,trialRunner?:TrialRunner):Promise<IsolationReport>{
+    replayScenario?:ScenarioSpec,trialRunner?:TrialRunner,admitUntil?:number):Promise<IsolationReport>{
   const limits=resolveLimits(options.limits);
   const seed=options.seed??1;
   if(!Number.isSafeInteger(seed)||seed<0||seed>0xffffffff)
@@ -119,7 +119,7 @@ async function execute(suite:IsolationSuite,options:RunOptions,witness?:ReplayWi
     return f;
   };
   const estimate=()=>Buffer.byteLength(JSON.stringify({trials,findings,coverage,calibration,evidence,witnesses}));
-  const budget=()=>!signal.aborted&&!stopReason&&trials.length<limits.maxTrials&&estimate()<limits.maxReportBytes-65536;
+  const budget=()=>(admitUntil===undefined||Date.now()<admitUntil)&&!signal.aborted&&!stopReason&&trials.length<limits.maxTrials&&estimate()<limits.maxReportBytes-65536;
   for(const s of replayScenario?[replayScenario]:suite.scenarios){
     let adapter:AdapterIdentity|undefined;
     let scenarioComplete=0;

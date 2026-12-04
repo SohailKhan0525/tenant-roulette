@@ -329,3 +329,24 @@ Linux/Node host. Every sample checked six trials, 12 operations, 24 receipts,
 two completed schedules, zero incomplete trials and the expected inconclusive
 calibration verdict. The negative control rejects omitted work. This measures
 the end-to-end CLI path, not application latency or nine-platform performance.
+
+## Deadline cleanup matrix and cooperative default demo
+
+[Run #10](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47322318060)
+at `e4ea79a396a0710042ee35704222cff3f87d6981` passed the two-worker and
+two-listener deadline test on all nine cells and installed the same development
+archive as run #9. Linux/macOS passed 89 tests per job; Windows passed 88 with
+the unrelated POSIX signal test intentionally skipped.
+
+The next revision stops admitting new CLI check trials early enough to reserve
+20% of the suite budget, capped at two seconds, for the active trial to finish
+and the report to arrive. It does not extend the parent watchdog. A blocked
+trial can still return only a deadline diagnostic. Using the shipped example
+at seed 1 and default limits, the patched Linux x64 Node 24.22.3 run returned
+a validated inconclusive report in 118.239 seconds: 192 of 200 planned
+schedules, 576 finished trials, 1,152 operations, 2,304 receipts. It returned
+exit 4 and `LIMIT_REACHED`, not full coverage. These are the counts of one
+measured run, not guaranteed throughput or a cross-platform performance claim.
+`node bench/cli-demo.mjs --default` records a comparable attempt. A reduced
+budget regression checks report totals against trials and coverage, while the
+stuck-listener test still exercises watchdog cleanup.

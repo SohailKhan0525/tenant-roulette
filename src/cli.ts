@@ -215,6 +215,10 @@ function supervise(suite: string, options: RunOptions, limits: Readonly<RunLimit
     function interrupt(): void { kill(fail('cancelled', 'CANCELLED'),true); }
     process.on('SIGINT', interrupt);
     process.on('SIGTERM', interrupt);
+    // Stop admitting check trials with 20% of the suite budget (at most 2s)
+    // left for in-flight work, worker cleanup, and report validation/transport.
+    // The parent watchdog remains authoritative if any of those stages stalls.
+    const admitUntil = Date.now() + limits.suiteTimeoutMs - Math.min(2000, Math.floor(limits.suiteTimeoutMs / 5));
     const timer = setTimeout(() => kill(fail('inconclusive', 'WORKER_DEADLINE'),true), limits.suiteTimeoutMs);
     for (const stream of [child.stdout, child.stderr]) {
       let logBytes = 0;
@@ -265,7 +269,7 @@ function supervise(suite: string, options: RunOptions, limits: Readonly<RunLimit
       } catch { resolveMessage(fail('error','WORKER_PROTOCOL_ERROR')); }
     });
     child.stdin?.on('error', () => { /* Child may exit before consuming a rejected payload. */ });
-    child.stdin?.end(JSON.stringify({ suite, mode: witness ? 'replay' : 'check', options, witness }));
+    child.stdin?.end(JSON.stringify({ suite, mode: witness ? 'replay' : 'check', options, witness, admitUntil }));
   });
 }
 
