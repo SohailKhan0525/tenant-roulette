@@ -47,6 +47,7 @@ const quietRejection = (message: string): Promise<never> => {
 
 export async function runSchedule(
   operations: readonly ScheduledOperation[], options: ScheduleOptions = {},
+  afterFirstSettlement?: (id: string, decisions: readonly Decision[]) => Promise<void>,
 ): Promise<ScheduleResult> {
   const decisions: Decision[] = [];
   const started: string[] = [];
@@ -199,6 +200,12 @@ export async function runSchedule(
         if (replay !== undefined && decisions.length !== replay.length)
           return result('mismatch', 'Replay contains unused decisions');
         return result('complete');
+      }
+      if (afterFirstSettlement && settled.size === 1 && active.size === 0 && pending.size === 0) {
+        const retain = afterFirstSettlement;
+        afterFirstSettlement = undefined;
+        await retain(started[0]!, Object.freeze([...decisions]));
+        continue; // Recheck cancellation and the deadline before dispatch.
       }
       const dispatches: GateKey[] = [];
       for (const id of notStarted) {

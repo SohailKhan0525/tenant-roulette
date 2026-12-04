@@ -45,8 +45,12 @@ export function adjudicateCompletedTrial(
     }
     bus.close();
     for(const issue of bus.issues) observe(issue);
-    for(const issue of classify(scenario,bus.events,bus.ingress,adapter.id)) observe(issue);
-    for(const op of scenario.operations){
+    const scope=receipt.recoveredOperation===undefined?scenario:
+      {...scenario,operations:scenario.operations.filter(op=>op.id===receipt.recoveredOperation)};
+    if(receipt.recoveredOperation!==undefined&&(scope.operations.length!==1||scope.operations[0]!.requires.length))
+      throw Error('Invalid first settled operation');
+    for(const issue of classify(scope,bus.events,bus.ingress,adapter.id)) observe(issue);
+    for(const op of scope.operations){
       const out=receipt.responses.get(op.id);
       if(bus.ingress.get(op.id)?.length!==1) observe({code:'OBSERVER_GAP',operationId:op.id,violation:false});
       if(!out||out.kind!==op.expectedOutcome.kind||out.code!==op.expectedOutcome.code||

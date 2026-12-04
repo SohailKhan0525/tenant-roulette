@@ -33,9 +33,13 @@ const portable=(trial:Trial)=>({...trial,responses:[...trial.responses],ingress:
 let identity:{version:1;attempt:string;role:'calibration'|'subject'}|undefined;
 let seq=0;
 const encode=(body:Record<string,unknown>)=>JSON.stringify({...identity,seq:seq+1,...body})+'\n';
+let setupBytes=0;
 async function checkpoint(body:Record<string,unknown>){
   const frame=encode(body);
-  if(Buffer.byteLength(frame)>profileCaps.workerFrameBytes) return;
+  const size=Buffer.byteLength(frame);
+  if(size>profileCaps.workerFrameBytes||
+      body.kind==='operation'&&(!setupBytes||setupBytes+size>profileCaps.workerFrameBytes))return;
+  if(body.kind==='setup')setupBytes=size;
   const sent=++seq;
   await new Promise<void>((resolve,reject)=>{
     channel.write(frame,error=>error?reject(error):resolve());
@@ -81,7 +85,9 @@ async function run():Promise<Record<string,unknown>>{
       request.schedule,request.expectedAdapter,request.expectedDigests,
       (stage,trial)=>checkpoint({kind:'checkpoint',stage,trial:portable(trial),
         definitionDigest:manifest.definitionDigest}),
-      request.expectedSetup?(snapshot,adapter)=>checkpoint({kind:'setup',snapshot,adapter}):undefined);
+      request.expectedSetup?(snapshot,adapter)=>checkpoint({kind:'setup',snapshot,adapter}):undefined,
+      request.expectedSetup&&!request.calibrationId?(id,trial)=>checkpoint({kind:'operation',settledIds:[id],
+        definitionDigest:manifest.definitionDigest,trial:portable(trial)}):undefined);
     const response={kind:'trial',trial:portable(result)};
     return Buffer.byteLength(encode(response))>trialOutputCap(limits)+256?{kind:'limit'}:response;
   } catch {

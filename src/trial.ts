@@ -21,6 +21,7 @@ export interface Trial {
   events: readonly Event[];
   responses: ReadonlyMap<string,Outcome>;
   ingress: ReadonlyMap<string,readonly import('./types.js').Authority[]>;
+  recoveredOperation?: string;
   initialState?: StateSnapshot;
   seals?: readonly SinkSeal[];
   final?: StateSnapshot;
@@ -56,7 +57,8 @@ export async function runTrial(scenario:ScenarioSpec, world:World, limits:RunLim
     signal:AbortSignal, schedule:Pick<ScheduleOptions,'strategy'|'seed'|'replay'>,
     requiredAdapter?:AdapterIdentity,expectedDigests?:Readonly<Record<string,string>>,
     retainEvidence?:(stage:TrialCheckpoint,trial:Trial&{adapter?:AdapterIdentity})=>Promise<void>,
-    retainSetup?:(state:StateSnapshot,adapter:AdapterIdentity)=>Promise<void>):Promise<Trial & {adapter?:AdapterIdentity}> {
+    retainSetup?:(state:StateSnapshot,adapter:AdapterIdentity)=>Promise<void>,
+    retainOperation?:(id:string,trial:Trial & {adapter?:AdapterIdentity})=>Promise<void>):Promise<Trial & {adapter?:AdapterIdentity}> {
   const startedAt=Date.now();
   const timeLeft=()=>limits.trialTimeoutMs-(Date.now()-startedAt);
   const bus=collectors(scenario,limits);
@@ -116,7 +118,13 @@ export async function runTrial(scenario:ScenarioSpec, world:World, limits:RunLim
         } finally {bus.complete(op.id);}
       },
     })),{...schedule,signal:trialSignal,timeoutMs:Math.max(1,timeLeft()-limits.disposeTimeoutMs-
-          limits.drainTimeoutMs-limits.lateObservationMs)});
+          limits.drainTimeoutMs-limits.lateObservationMs)},retainOperation?async(id,decisions)=>{
+      if(bus.issues.length||responses.size!==1||!responses.has(id)||bus.ingress.get(id)?.length!==1)return;
+      try {
+        await bound(()=>retainOperation(id,{...result,decisions,started:1,settled:1,dispose:'unknown'}),
+          Math.min(200,timeLeft()-limits.disposeTimeoutMs-limits.drainTimeoutMs),trialSignal);
+      }catch{/* Optional evidence cannot substitute for a later phase. */}
+    }:undefined);
     result.decisions=execution.decisions;
     result.started=execution.started.length;
     result.settled=execution.settled.length;

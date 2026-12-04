@@ -161,6 +161,23 @@ export function decodeCheckpoint(frame:Record<string,unknown>,request:TrialReque
   if(frame.definitionDigest!==request.definitionDigest||candidate.initial!=='verified'||!candidate.adapter||
       (request.expectedSetup&&(!setup||!equalJson(candidate.initialState,setup.state)||!equalJson(candidate.adapter,setup.adapter))))
     return protocolError();
+  if(frame.kind==='operation'){
+    if(!setup||!request.expectedSetup||request.calibrationId||ids.size<2||
+        !Array.isArray(frame.settledIds)||frame.settledIds.length!==1)return protocolError();
+    const id=frame.settledIds[0];
+    const tape=checkedTapePrefix(candidate.decisions,ids);
+    const launches=tape.filter(d=>d.release.label==='$dispatch');
+    const last=tape.at(-1);
+    if(!last||launches.length!==1||launches[0]!.release.operationId!==id||
+        last.enabled.some(g=>g.label!=='$dispatch'&&!equalJson(g,last.release))||
+        candidate.status!=='inconclusive'||candidate.findings.length||candidate.started!==1||candidate.settled!==1||
+        candidate.drain!=='not-run'||candidate.dispose!=='unknown'||candidate.final||candidate.seals||
+        candidate.responses.size!==1||!candidate.responses.has(id)||candidate.ingress.size!==1||
+        candidate.ingress.get(id)?.length!==1||candidate.events.some(e=>e.op.id!==id)||
+        (request.schedule.replay&&!equalJson(tape,request.schedule.replay.slice(0,tape.length))))
+      return protocolError();
+    return {...candidate,recoveredOperation:id};
+  }
   if(candidate.status==='inconclusive'){
     if(frame.stage!=='before-drain'||candidate.seals!==undefined||
         candidate.started!==ids.size||candidate.settled!==ids.size||candidate.responses.size!==ids.size||
@@ -218,6 +235,7 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
     let checkpointStage:TrialCheckpoint|undefined;
     let final:Record<string,unknown>|undefined;
     let sequence=0;
+    let setupBytes=0;
     let invalidFrames=false;
     const role=request.calibrationId?'calibration':'subject';
     const recover=(stop:Trial):Trial&{adapter?:AdapterIdentity}=>checkpoint&&!invalidFrames
@@ -266,7 +284,7 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
     }
     const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
     const frames=workerFraming(Math.max(limit+256,profileCaps.workerFrameBytes),
-      limit+3*profileCaps.workerFrameBytes+512,4,line=>{
+      limit+3*profileCaps.workerFrameBytes+512,5,line=>{
         const frame:unknown=JSON.parse(decoder.decode(line));
         if(!rec(frame)||frame.version!==1||frame.attempt!==attempt||frame.role!==role||
            frame.seq!==sequence+1||final) return protocolError();
@@ -282,7 +300,16 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
              expected.inspectors.some(p=>!state.provenance.some(o=>
                o.source==='state-inspector'&&o.adapterId===p.adapterId&&o.surface===p.surface)))
             return protocolError();
+          setupBytes=line.length+1;
           setup={state,adapter:frame.adapter};
+          acknowledgments.write(Buffer.from([sequence]));
+        }else if(frame.kind==='operation'){
+          if(!setup||sequence!==2||checkpoint)return protocolError();
+          // Only an intact optional envelope can be skipped. Never retain its rejected body.
+          try {
+            if(setupBytes+line.length+1>profileCaps.workerFrameBytes)protocolError();
+            checkpoint=decodeCheckpoint(frame,request,setup);
+          }catch{acknowledgments.write(Buffer.from([0]));return;}
           acknowledgments.write(Buffer.from([sequence]));
         }else if(frame.kind==='checkpoint') {
           if(line.length>profileCaps.workerFrameBytes||

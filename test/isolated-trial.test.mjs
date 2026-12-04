@@ -441,7 +441,7 @@ test('positive checkpoint candidates require the approved plan and dispatched ev
   assert.throws(()=>decodeCheckpoint(frame,{...request,schedule:{replay:[]}}));
 });
 
-test('exit inside a later ordinary invocation retains only previously sent setup',async t=>{
+test('exit inside a later ordinary invocation retains the first settled operation',async t=>{
   const {describeSetup}=await import('../dist/trial-executor.js');
   const {dir,path}=files(t,'');
   const marker=join(dir,'alpha-returned');
@@ -467,8 +467,116 @@ test('exit inside a later ordinary invocation retains only previously sent setup
   assert.ok(existsSync(marker));
   assert.equal(outcome.initial,'verified');
   assert.equal(outcome.status,'error');
-  assert.equal(outcome.responses.size,0);
-  assert.equal(outcome.ingress.size,0);
-  assert.deepEqual(outcome.events,[]);
+  assert.deepEqual([...outcome.responses.keys()],['alpha']);
+  assert.deepEqual([...outcome.ingress.keys()],['alpha']);
+  assert.equal(outcome.recoveredOperation,'alpha');
+  assert.deepEqual(outcome.events.map(e=>e.op.id),['alpha','alpha']);
   assert.equal(outcome.final,undefined);
+  const {adjudicateCompletedTrial}=await import('../dist/adjudicate.js');
+  const reviewed=adjudicateCompletedTrial(outcome,scenario,scenario.worlds.baseline,request.limits);
+  assert.equal(reviewed.status,'inconclusive');
+  assert.ok(reviewed.findings.every(f=>!f.violation&&f.operationId!=='beta'));
+  assert.equal(reviewed.drain,'failed');
+  const {decodeCheckpoint}=await import('../dist/isolated-trial.js');
+  const trial={...outcome,status:'inconclusive',findings:[],responses:[...outcome.responses],ingress:[...outcome.ingress]};
+  const frame={kind:'operation',settledIds:['alpha'],definitionDigest,trial};
+  const selected={...request,expectedSetup},setup={state:outcome.initialState,adapter:outcome.adapter};
+  assert.equal(decodeCheckpoint(frame,selected,setup).recoveredOperation,'alpha');
+  for(const change of [{settledIds:['beta']},{definitionDigest:'0'.repeat(64)},
+    {trial:{...trial,responses:[]}},{trial:{...trial,drain:'verified'}},{trial:{...trial,settled:2}}])
+    assert.throws(()=>decodeCheckpoint({...frame,...change},selected,setup));
+  assert.throws(()=>decodeCheckpoint(frame,{...selected,schedule:{replay:[]}},setup));
+  const unsent=await makeIsolatedTrialRunner(path,1)(request,controls());
+  assert.equal(unsent.responses.size,0);
+  assert.equal(unsent.events.length,0);
+});
+
+test('optional operation transport preserves ordinary completed facts',async t=>{
+  const {describeSetup}=await import('../dist/trial-executor.js');
+  const scenario=fixtureSuite().scenarios[0],expectedSetup=describeSetup(scenario,scenario.worlds.baseline);
+  const {path}=files(t,imports+'export default fixtureSuite;');
+  const run=makeIsolatedTrialRunner(path,1);
+  const original=await run(request,controls());
+  assert.equal(original.status,'no-violation-observed');
+  assert.deepEqual(await run({...request,expectedSetup},controls()),original);
+});
+
+test('worker presents the settled prefix before entering the second invocation',async t=>{
+  const {spawn}=await import('node:child_process');
+  const {once}=await import('node:events');
+  const {createInterface}=await import('node:readline');
+  const {fileURLToPath}=await import('node:url');
+  const {describeSetup}=await import('../dist/trial-executor.js');
+  const {verifyEntry,decodeCheckpoint}=await import('../dist/isolated-trial.js');
+  const scenario=fixtureSuite().scenarios[0];
+  const selected={...request,expectedSetup:describeSetup(scenario,scenario.worlds.baseline)};
+  const {dir,path}=files(t,'');
+  const entered=join(dir,'entered-beta');
+  writeFileSync(path,imports+`
+    import {writeFileSync} from 'node:fs';
+    export default function(){
+      const suite=fixtureSuite(),scenario=suite.scenarios[0],make=scenario.createFixture;
+      scenario.createFixture=ctx=>{
+        const fixture=make(ctx);
+        return {...fixture,invoke(op,obs){
+          if(op.operationId==='beta'){writeFileSync(${JSON.stringify(entered)},'ok');process.exit(17);}
+          return fixture.invoke(op,obs);
+        }};
+      };
+      return suite;
+    }
+  `);
+  const child=spawn(process.execPath,[fileURLToPath(new URL('../dist/trial-worker.js',import.meta.url))],
+    {stdio:['pipe','ignore','ignore','pipe','pipe'],windowsHide:true});
+  const closed=once(child,'close');
+  const pipe=child.stdio[4];
+  child.once('exit',()=>pipe.destroy());
+  pipe.on('error',()=>{});
+  try{
+    const lines=createInterface({input:child.stdio[3]})[Symbol.asyncIterator]();
+    child.stdin.end(JSON.stringify({...await verifyEntry(path),attempt:'0'.repeat(36),seed:1,request:selected}));
+    const setup=JSON.parse((await lines.next()).value);
+    assert.equal(setup.kind,'setup');
+    pipe.write(Buffer.from([setup.seq]));
+    const frame=JSON.parse((await lines.next()).value);
+    assert.equal(frame.kind,'operation');
+    const accepted=decodeCheckpoint(frame,selected,{state:setup.snapshot,adapter:setup.adapter});
+    assert.equal(accepted.recoveredOperation,'alpha');
+    assert.equal(existsSync(entered),false);
+    pipe.write(Buffer.from([frame.seq]));
+    assert.deepEqual(await closed,[17,null]);
+    assert.ok(existsSync(entered));
+  }finally{child.kill('SIGKILL');await closed;}
+});
+
+test('oversized first outcome skips optional retention and preserves the completed result',async t=>{
+  const {describeSetup}=await import('../dist/trial-executor.js');
+  const scenario=fixtureSuite().scenarios[0];
+  const selected={...request,expectedSetup:describeSetup(scenario,scenario.worlds.baseline),
+    limits:resolveLimits({maxValueBytes:262144,lateObservationMs:0})};
+  const {path}=files(t,'');
+  const source=exit=>imports+`
+    export default function(){
+      const suite=fixtureSuite(),scenario=suite.scenarios[0],make=scenario.createFixture;
+      scenario.createFixture=ctx=>{
+        const fixture=make(ctx);
+        return {...fixture,async invoke(op,obs){
+          if(${exit}&&op.operationId==='beta')process.exit(17);
+          const out=await fixture.invoke(op,obs);
+          return op.operationId==='alpha'?{...out,data:['x'.repeat(65536),'y'.repeat(65536)]}:out;
+        }};
+      };
+      return suite;
+    }
+  `;
+  writeFileSync(path,source(true));
+  const partial=await makeIsolatedTrialRunner(path,1)(selected,controls());
+  assert.equal(partial.initial,'verified');
+  assert.equal(partial.responses.size,0);
+  assert.equal(partial.events.length,0);
+  writeFileSync(path,source(false));
+  const complete=await makeIsolatedTrialRunner(path,1)(selected,controls());
+  assert.equal(complete.status,'no-violation-observed');
+  assert.equal(complete.responses.get('alpha').data.join('').length,131072);
+  assert.equal(complete.responses.size,2);
 });

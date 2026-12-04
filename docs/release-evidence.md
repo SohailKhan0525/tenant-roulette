@@ -271,3 +271,21 @@ check always verifies 5.9.3. This evidence is for the development archive
 with SHA-256 `6e4ee4b343e5ec51d494828ef3becda36527f6a7950a0a84bbfe02875a5e57b3`;
 rerun against the exact final archive. The additional compiler is neither a
 package runtime dependency nor part of the distributable archive.
+
+## Recovery between ordinary invocations
+
+A subject worker with verified setup may offer one observation snapshot when its
+first invocation has settled and no invocation or cooperative checkpoint is
+active. It waits outside fixture callbacks for a bounded acknowledgment before
+continuing. The supervisor checks the selected definition, explicit settled ID,
+decision prefix, response, ingress, and operation binding. Recovery undergoes
+parent adjudication and still lacks drain, disposal, and final-state evidence.
+
+Setup and the optional snapshot share 131072 wire bytes including both newline
+delimiters. The stream admits at most five records. Both later checkpoints and
+the final result retain their previous capacities and the aggregate wire cap is
+unchanged. The worker skips a snapshot that cannot fit alongside setup. A valid
+envelope with a rejected optional payload gets a negative acknowledgment and
+does not replace retained evidence. Envelope and framing errors remain fatal.
+Concurrent invocations, calibration, and exits before transmission have no new
+recovery guarantee. The acknowledgment wait counts against the trial deadline.
