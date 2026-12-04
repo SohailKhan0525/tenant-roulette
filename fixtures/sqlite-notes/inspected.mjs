@@ -32,13 +32,19 @@ export function allocateNotes(attempt,rows,reserveMarker){
       setup.prepare('INSERT INTO allocation VALUES (?,0)').run(attempt);
     }finally{setup.close();}
     reader=new DatabaseSync(path,{readOnly:true});
+    // One statement reads allocation, rows and journal in the same SQLite snapshot.
+    const snapshot=reader.prepare(`SELECT id,disposed,
+      (SELECT json_group_array(json_array(id,owner,body)) FROM
+        (SELECT id,owner,body FROM notes ORDER BY id LIMIT 3)) AS records,
+      (SELECT json_group_array(json_array(id,owner,prior,body)) FROM
+        (SELECT id,owner,prior,body FROM journal ORDER BY seq LIMIT 3)) AS changes
+      FROM allocation`);
     return {close,read(){
-      const allocation=reader.prepare('SELECT id,disposed FROM allocation').get();
-      if(allocation?.id!==attempt||allocation.disposed!==0)throw Error('Outside observation interval');
-      return {attempt:allocation.id,records:reader.prepare('SELECT * FROM notes ORDER BY id LIMIT 3').all()
-        .map(r=>({key:r.id,owner:{kind:'actor',actorId:r.owner},data:JSON.parse(r.body)})),
-        changes:reader.prepare('SELECT * FROM journal ORDER BY seq LIMIT 3').all()
-          .map(r=>[r.id,r.owner,JSON.parse(r.prior),JSON.parse(r.body)])};
+      const row=snapshot.get();
+      if(row?.id!==attempt||row.disposed!==0)throw Error('Outside observation interval');
+      return {attempt:row.id,records:JSON.parse(row.records).map(([key,actorId,body])=>
+        ({key,owner:{kind:'actor',actorId},data:JSON.parse(body)})),
+        changes:JSON.parse(row.changes).map(([id,owner,prior,body])=>[id,owner,JSON.parse(prior),JSON.parse(body)])};
     }};
   }catch(error){close();throw error;}
 }
@@ -50,7 +56,12 @@ export default function inspectedSuite(context){
     return {...store,close(){
       try{
         const db=new DatabaseSync(path);
-        try{db.prepare('UPDATE allocation SET disposed=1 WHERE id=?').run(context.inspectionAttempt);}
+        try{
+          // A controller marker may still hold the writer lock after the observation expires.
+          db.exec('PRAGMA busy_timeout=250');
+          const result=db.prepare('UPDATE allocation SET disposed=1 WHERE id=? AND disposed=0').run(context.inspectionAttempt);
+          if(result.changes!==1)throw Error('Expected one active allocation');
+        }
         finally{db.close();}
       }finally{store.close();}
     }};

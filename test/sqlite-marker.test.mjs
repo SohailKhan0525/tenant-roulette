@@ -144,3 +144,69 @@ test('a declared marker with the same gap diagnosis fails without its confirmed 
     assert.ok(r.details.trials.filter(x=>x.role!=='control').every(x=>x.verdict==='no-violation-observed'));
   }
 });
+
+test('an expired marker transaction can overlap the disposal update',{skip:!sqlite},async t=>{
+  const {DatabaseSync}=await import('node:sqlite');
+  const {mkdtempSync,rmSync,writeFileSync,watch,readFileSync,existsSync}=await import('node:fs');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const {setTimeout:delay}=await import('node:timers/promises');
+  const source=new URL('./support/sqlite-marker.mjs',import.meta.url);
+  const {default:factory,caseId,inspectedNotes}=await import(source.href);
+  const dir=mkdtempSync(join(tmpdir(),'marker-disposal-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const entryPath=join(dir,'suite.mjs'),stage=join(dir,'stage');
+  writeFileSync(entryPath,`import factory,{caseId} from ${JSON.stringify(source.href)};
+    import {writeFileSync} from 'node:fs';
+    export default function(ctx){
+      const suite=factory(ctx),control=suite.calibrations.find(c=>c.id===caseId),make=control.createFixture;
+      control.createFixture=async args=>{
+        const f=await make(args);
+        return {...f,async dispose(){
+          writeFileSync(${JSON.stringify(stage)},'enter');
+          try{await f.dispose();}catch(e){writeFileSync(${JSON.stringify(stage)},String(e.errcode));throw e;}
+        }};
+      };
+      return suite;
+    }`);
+  const suite=factory({}),ids=['alpha','beta'],attempt=randomUUID();
+  const {scenario,definitionDigest}=describeTrial(suite,'alpha-view',ids,caseId);
+  const world=scenario.worlds.baseline,reader=inspectedNotes(attempt,world.initialSinkState.notes.records,caseId);
+  const db=new DatabaseSync(join(tmpdir(),'owned-notes-'+attempt,'notes.db'));
+  t.after(()=>{try{db.close();}finally{reader.close();}});
+  const entry=await verifyEntry(entryPath),identity=await identifySources(suite);
+  let transaction;
+  const runner=makeIsolatedTrialRunner(entry.path,1,identity.digest,async binding=>{
+    db.exec('BEGIN IMMEDIATE');
+    transaction=(async()=>{
+      try{
+        const changed=db.prepare("UPDATE notes SET body=? WHERE id='alpha' AND owner='alpha' AND body=?")
+          .run(JSON.stringify('controller-marker'),JSON.stringify('saved'));
+        assert.equal(changed.changes,1);
+        // Set the listener before yielding to the worker. Release shortly after disposal starts.
+        await new Promise((resolve,reject)=>{
+          const timer=setTimeout(()=>{watcher.close();reject(Error('Missing disposal entry'));},2000);
+          const entered=()=>{clearTimeout(timer);watcher.close();resolve();};
+          const watcher=watch(dir,()=>{if(existsSync(stage))entered();});
+          if(existsSync(stage))entered();
+        });
+        await delay(25);
+      }finally{db.exec('ROLLBACK');}
+    })();
+    await transaction;
+    return {attempt:binding.attempt,digest:'0'.repeat(64)};
+  },{id:attempt,entryDigest:entry.entryDigest});
+  const trial=await runner({scenarioId:scenario.id,operationIds:ids,world:'baseline',definitionDigest,
+    expectedSetup:describeSetup(scenario,world),expectedAdapter:scenario.sinks[0].adapter,
+    limits:resolveLimits({lateObservationMs:0}),calibrationId:caseId,schedule:{strategy:'sequential',seed:1}},
+    new AbortController().signal);
+  assert.ok(transaction);
+  await transaction;
+  assert.equal(trial.dispose,'verified','disposal stage or SQLite code: '+readFileSync(stage,'utf8'));
+  assert.equal(trial.initial,'verified');
+  assert.equal(trial.drain,'verified');
+  assert.equal(trial.settled,2);
+  assert.equal(trial.status,'no-violation-observed');
+  assert.equal(confirmedDrainRead(trial),undefined);
+  assert.throws(()=>reader.read(),/Outside observation interval/);
+});

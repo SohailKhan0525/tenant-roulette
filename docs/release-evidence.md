@@ -648,3 +648,29 @@ runs the two SQLite-heavy files separately and sequentially. It gives their
 CLI subprocesses 125 seconds to return under the unchanged 120-second product
 budget. This changes neither product limits nor required assertions.
 The cause of the Windows disposal failure is not independently established.
+
+## Scoped SQLite cleanup and collector byte accounting
+
+The final tally of run #21 was seven passing jobs. Windows/Node 24 had
+verified cleanup but did not confirm one optional marker; Linux/Node 26
+reported unsuccessful disposal on a marker control.
+A local regression held the fixture's own synthetic marker write across
+its observation deadline and observed SQLite code 5 on the original
+disposal connection. The fixture now waits at most 250 ms for that writer
+lock and requires closure of exactly one active allocation. A late read
+still gets no attestation. This reproduces one plausible CI failure path,
+not the known cause of each runner failure.
+
+A separate collector boundary test independently counts UTF-8 for an
+ingress snapshot and generated receiver receipts. At 1,048,576 bytes it
+retains 32 receipts; one extra byte retains just the 31-receipt prefix
+and records `LIMIT_REACHED`. Returned evidence, watermark and the later
+ignored observation are checked. This establishes only the configured
+per-trial collector cap, not all controller or report-size limits.
+
+The SQLite marker read now gets allocation, notes and journal in a single
+prepared snapshot. In 12 alternated Linux CLI pairs, the median timed
+read/write/read interval went from 2.301 ms to 1.910 ms; the maximum went
+from 2.543 ms to 7.573 ms. Both versions confirmed 12/12 local controls.
+These timings exclude IPC and the final acknowledgment and establish no
+improvement on Windows or at worst case. The observation deadline is unchanged.

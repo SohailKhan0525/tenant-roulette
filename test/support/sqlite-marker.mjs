@@ -15,13 +15,13 @@ export function inspectedNotes(id,rows,calibrationId){
   let writer;
   try {
     writer=new DatabaseSync(path);
+    const update=writer.prepare(`UPDATE notes SET body=? WHERE id=? AND owner=? AND body=?
+      AND EXISTS(SELECT 1 FROM allocation WHERE id=? AND disposed=0)`);
     let marked=false;
     function mark(){
       if(marked)throw Error('Marker already applied');
       marked=true;
-      const changed=writer.prepare(`UPDATE notes SET body=? WHERE id=? AND owner=? AND body=?
-        AND EXISTS(SELECT 1 FROM allocation WHERE id=? AND disposed=0)`)
-        .run(JSON.stringify('controller-marker'),actor,actor,JSON.stringify('saved'),id);
+      const changed=update.run(JSON.stringify('controller-marker'),actor,actor,JSON.stringify('saved'),id);
       if(changed.changes!==1)throw Error('Marker outside expected state');
     }
     return {mark,inspect:reader.read,read:reader.read,close(){try{writer.close();}finally{reader.close();}}};
