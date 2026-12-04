@@ -80,3 +80,12 @@ npm exec --offline -- tenant-roulette replay ./witness.json --suite ./suite.mjs 
 Replay requires compatible runtime, suite/source identity, operation plan,
 adapter and schedule semantics. Fix the identity mismatch instead of editing
 a witness to force it to replay.
+
+For suite checks, the SDK measures the normalized not-run calibration rows and
+minimum incomplete coverage rows as UTF-8 JSON, then adds the 65,536-byte
+emergency proof reserve. An incompatible report budget raises `INVALID_SUITE`
+before trial admission or fixture creation, including when the signal is already
+aborted. Compatible pre-aborted checks return a cancelled report. The CLI has
+already loaded the selected module and obtained the suite declaration at this
+point. This static check covers declaration costs. Dynamic trial and proof
+records still require separate budgeting.

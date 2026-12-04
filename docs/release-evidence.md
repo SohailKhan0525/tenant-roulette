@@ -692,3 +692,11 @@ All eligible ordinary receipts omitted from the report are counted, rather
 than subtracting unrelated lifecycle summaries from receipt counts. Neither
 synthetic raw string appears in stdout or stderr. The separate serialized
 report byte ceiling remains outside this exact boundary test.
+
+A second SDK case exceeded the ceiling with no trials: repeated required
+not-run calibration summaries occupied the report budget by themselves.
+The pre-execution gate now measures normalized static declarations and
+requires 65,536 bytes of emergency reserve. The regression checks both sides
+of the exact admission boundary independently, including a pre-aborted call.
+This is not dynamic work admission; the report may still need reservation
+for mandatory evidence added after preflight.

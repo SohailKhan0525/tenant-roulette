@@ -102,6 +102,36 @@ async function replayImplementation(input:IsolationSuite,serialized:unknown,
     responseProjections:scenario.responseProjections.filter(p=>selected.has(p.operationId))},trialRunner);
 }
 
+const emergencyReportBytes=65_536;
+const reportBytes=(value:unknown)=>Buffer.byteLength(JSON.stringify(value));
+const omittedSurfaces=(count:number)=>`Omitted ${count} declared uncontrolled surface names to fit the report byte limit.`;
+const pendingControl=(c:IsolationSuite['calibrations'][number]):CalibrationRecord=>({
+  caseId:c.id,scenarioId:c.scenarioId,kind:c.kind,surfaceIds:c.surfaceIds,expectedVerdicts:c.acceptableVerdicts,
+  requiredCodes:c.requiredFindingCodes,adapterDigests:{},actualVerdict:null,actualCodes:[],status:'not-run',trialIds:[],
+});
+const scopeIdentity=(s:ScenarioSpec)=>({scenarioId:s.id,directedActorPair:{protectedActorId:s.worlds.protectedActorId,
+  changedActorIds:s.worlds.changedActorIds},registeredSinks:s.sinks.map(x=>x.id),
+  claimScope:'Trusted local controlled fixtures with declared effects only.'});
+
+function checkStaticReportBudget(suite:IsolationSuite,limits:RunLimits,sourceVerified:boolean){
+  const calibration=suite.calibrations.map(pendingControl);
+  const coverage=suite.scenarios.map(s=>{
+    const missingEvidence=['Required calibration evidence is incomplete.','Not all planned schedules completed.'];
+    if(s.uncontrolledSurfaces.length) missingEvidence.push('Uncontrolled surfaces remain outside this result.');
+    if(!sourceVerified) missingEvidence.push('Declared source identity could not be verified.');
+    if(calibration.some(c=>c.scenarioId===s.id)) missingEvidence.push('A calibration did not meet its declared expectation.');
+    const scope:CoverageRecord={...scopeIdentity(s),controlledGates:[],uncontrolledSurfaces:s.uncontrolledSurfaces,
+      authorityCoverage:[],responseCoverage:s.responseProjections.map(p=>({surfaceId:'response:'+p.operationId,status:'incomplete'})),
+      effectCoverage:s.sinks.map(v=>({surfaceId:'effect:'+v.id,status:'incomplete'})),
+      initialStateVerified:false,drainVerified:false,plannedSchedules:limits.maxSchedules,completedSchedules:0,missingEvidence};
+    if(!s.uncontrolledSurfaces.length)return scope;
+    const compact={...scope,uncontrolledSurfaces:[],missingEvidence:[...missingEvidence,omittedSurfaces(s.uncontrolledSurfaces.length)]};
+    return reportBytes(compact)<reportBytes(scope)?compact:scope;
+  });
+  if(reportBytes({calibration,coverage})+emergencyReportBytes>limits.maxReportBytes)
+    throw new TenantRouletteError('INVALID_SUITE','Configured report budget cannot fit static declarations and the emergency proof reserve.');
+}
+
 async function execute(suite:IsolationSuite,options:RunOptions,witness?:ReplayWitness,
     replayScenario?:ScenarioSpec,trialRunner?:TrialRunner,admitUntil?:number):Promise<IsolationReport>{
   const limits=resolveLimits(options.limits);
@@ -123,6 +153,7 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
   const signal=options.signal?AbortSignal.any([options.signal,deadline]):deadline;
   const identity=await identifySources(suite);
   if(witness&&(!identity.verified||identity.digest!==witness.sourceDigest)) return replayError();
+  if(!witness) checkStaticReportBudget(suite,limits,identity.verified);
   const semantics=semanticsFor(limits);
   const findings:Finding[]=[];
   const trials:TrialRecord[]=[];
@@ -148,7 +179,7 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
     return f;
   };
   const estimate=()=>Buffer.byteLength(JSON.stringify({trials,findings,coverage,calibration,evidence,witnesses}));
-  const budget=()=>(admitUntil===undefined||Date.now()<admitUntil)&&!signal.aborted&&!stopReason&&trials.length<limits.maxTrials&&estimate()<limits.maxReportBytes-65536;
+  const budget=()=>(admitUntil===undefined||Date.now()<admitUntil)&&!signal.aborted&&!stopReason&&trials.length<limits.maxTrials&&estimate()<limits.maxReportBytes-emergencyReportBytes;
   for(const s of replayScenario?[replayScenario]:suite.scenarios){
     let adapter:AdapterIdentity|undefined;
     let scenarioComplete=0;
@@ -185,7 +216,7 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
       const ids:string[]=[], proofs:string[]=[];
       const effectLabels=new Map<string,string>();
       const tapeBytes=Buffer.byteLength(JSON.stringify(result.decisions));
-      const retainTape=estimate()+tapeBytes<limits.maxReportBytes-65536;
+      const retainTape=estimate()+tapeBytes<limits.maxReportBytes-emergencyReportBytes;
       if(!retainTape) stopReason='LIMIT_REACHED';
       if(role!=='control'&&role!=='shrink'){
         seal&&=result.drain==='verified';reset&&=result.initial==='verified';
@@ -281,9 +312,8 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
       if(passed && a && control.surfaceIds.length===1 && control.surfaceIds[0]==='effect:notes' &&
           supportsNotesControl(a,control.kind,markerGrades.get(control.id)===true,s.operations.length))
         effectControls.add(control.kind);
-      calibration.push({caseId:control.id,scenarioId:s.id,kind:control.kind,surfaceIds:control.surfaceIds,
-        adapterDigests:a?.adapter?{[a.adapter.id]:a.adapter.sourceDigest}:{},expectedVerdicts:control.acceptableVerdicts,
-        requiredCodes:control.requiredFindingCodes,actualVerdict:result,actualCodes:codes,
+      calibration.push({...pendingControl(control),
+        adapterDigests:a?.adapter?{[a.adapter.id]:a.adapter.sourceDigest}:{},actualVerdict:result,actualCodes:codes,
         status:passed?'passed':a?'failed':'not-run',trialIds:trials.slice(first).map(t=>t.id)});
     }
     const covered=(surface:string,kinds:CalibrationKind[])=>({
@@ -306,12 +336,10 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
     if(!identity.verified) missing.push('Declared source identity could not be verified.');
     if(!witness&&calibration.some(c=>c.scenarioId===s.id&&c.status!=='passed')) missing.push('A calibration did not meet its declared expectation.');
     if(missing.length&&!witness) add('OBSERVER_GAP',s);
-    coverage.push({scenarioId:s.id,directedActorPair:{protectedActorId:s.worlds.protectedActorId,
-      changedActorIds:s.worlds.changedActorIds},registeredSinks:s.sinks.map(x=>x.id),
-      controlledGates:[...gates.values()],uncontrolledSurfaces:s.uncontrolledSurfaces,
+    coverage.push({...scopeIdentity(s),controlledGates:[...gates.values()],uncontrolledSurfaces:s.uncontrolledSurfaces,
       authorityCoverage,responseCoverage,effectCoverage,initialStateVerified:reset&&scenarioComplete>0,
       drainVerified:seal&&scenarioComplete>0,plannedSchedules:witness?1:limits.maxSchedules,completedSchedules:scenarioComplete,
-      missingEvidence:missing,claimScope:'Trusted local controlled fixtures with declared effects only.'});
+      missingEvidence:missing});
     if(candidate&&adapter&&identity.verified&&!witness&&!stopReason){
       const verified=await identifySources(suite);
       if(verified.verified&&verified.digest===identity.digest) {
@@ -374,7 +402,7 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
           scenarioId:s.id,operationIds:ids,decisions:tape,
           targetFindingCode:target.code,targetSignature:target,
           semantics,originalLimits:limits,runtime:runtime(),seed,minimality};
-        if(Buffer.byteLength(JSON.stringify(w))+estimate()<limits.maxReportBytes-65536) {
+        if(Buffer.byteLength(JSON.stringify(w))+estimate()<limits.maxReportBytes-emergencyReportBytes) {
           try {
             witnesses.push(parseReplayWitness(w));
             if(options.shrink) reductions.push({witnessId:w.id,attemptedCandidates:attempted,validCandidates:valid,
@@ -394,7 +422,7 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
   const completed=!stopReason&&!witness&&calibrationPassed&&planned===complete&&findings.every(f=>f.classification==='violation');
   const verdict:Verdict=findings.some(f=>f.classification==='violation')?'violation':
     options.signal?.aborted?'cancelled':completed?'no-violation-observed':'inconclusive';
-  return {schemaVersion:1,profile:suite.profile,suiteId:suite.id,suiteVersion:suite.version,
+  const report:IsolationReport={schemaVersion:1,profile:suite.profile,suiteId:suite.id,suiteVersion:suite.version,
     verdict,completed,findings,witnesses,summary:{plannedSchedules:planned,completedSchedules:complete,
       trials:trials.length,invalidTrials:trials.filter(x=>x.verdict==='invalid').length,
       incompleteTrials:trials.filter(x=>x.verdict!=='no-violation-observed'&&x.verdict!=='violation').length,
@@ -410,4 +438,22 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
         ...(witness?[`Replay of ${witness.runId}:${witness.id}.`]:[]),
         ...(options.evidence==='synthetic-values'?['Synthetic value export is not supported; summary emitted.']:[])
       ]}};
+  if(reportBytes(report)<=limits.maxReportBytes) return report;
+  const limited:IsolationReport={...report,completed:false,
+    verdict:verdict==='no-violation-observed'?'inconclusive':verdict,
+    details:{...report.details,truncated:true,stopReason:stopReason??'LIMIT_REACHED'}};
+  let size=reportBytes(limited);
+  // Replace whole declaration lists, retaining the scenario and every observed fact.
+  const candidates=coverage.map((scope,index)=>{
+    const count=scope.uncontrolledSurfaces.length;
+    const summary={...scope,uncontrolledSurfaces:[],missingEvidence:[...scope.missingEvidence,
+      omittedSurfaces(count)]};
+    return {index,summary,saved:count?reportBytes(scope)-reportBytes(summary):0};
+  }).sort((a,b)=>b.saved-a.saved);
+  for(const {index,summary,saved} of candidates){
+    if(size<=limits.maxReportBytes||saved<=0) break;
+    coverage[index]=summary;
+    size-=saved;
+  }
+  return limited;
 }
