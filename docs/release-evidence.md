@@ -850,3 +850,17 @@ deltas were +115,016, +116,232 and +115,016 bytes for direct; +153,384,
 and timeout counts were zero. RSS medians increased in all six runs. These
 results show that warmup matters but neither establish absence of memory
 growth nor satisfy the no-unexplained-growth target.
+
+Private CI [#31](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47363517172)
+passed all nine jobs at source `b4ffc2896b2fd6c5307b0bce356ddd5847449989`
+with the same development archive hash as #30.
+
+A second repository-only prototype put the listener in the controller process
+and issued only two ordinary own-record writes from a separate child. The
+controller allocated one loopback listener per operation before launch. The
+13-byte observation contained only two operation and actor ordinals. It rejected
+absent, duplicate, other-attempt and copied receipts while before/after state,
+receipts and seals stayed identical under observation on and off. The child
+client is intentionally test-only rather than the shipped isolated worker.
+The shipped adapter still owns its listener inside that worker. This experiment
+does not change CLI behavior or grant ingress coverage.
