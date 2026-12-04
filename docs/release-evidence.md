@@ -1010,3 +1010,23 @@ trials, settled 45 operations and accepted 62 observer receipts. This is
 limited to the three fixed slots. Recovery after interruption and wider
 ingress and correlation coverage remain unverified; the overall installed
 report remained inconclusive.
+
+Private CI [#38](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47380171328)
+passed all nine jobs on source `4ddb706be8d88c22689969cd36fa063ba82f98d1`,
+with development archive SHA-256
+`acb32688d6c619101321b9f3130c222480c83dd5c9a5ee374af48680b0c9a6af`.
+
+## Development check: expired three-slot inspection
+
+The real trial worker and supervisor exercise a controller read whose reply
+arrives after the inspection window. That attempt stays inconclusive,
+retains three settled operations/six validated receipts, and has verified
+drain and disposal. It carries no verified listener observation. Both
+repetitions compared the terminal receipts, decisions, final records and
+seals with the normal baseline. All six direct workers exited; all 18
+listener ports could be rebound after cleanup. Each report was 26,180 bytes.
+
+The expiry test harness owns cleanup of the expired allocation. The
+normal branches use the production runner's cleanup. This is not a
+mid-operation cancellation or long-run heap test. No packaged files
+were changed for this regression.
