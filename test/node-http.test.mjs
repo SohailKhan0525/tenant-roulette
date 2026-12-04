@@ -210,3 +210,32 @@ test('cancellation ends the owned socket; disposal remains idempotent', async t 
   await socketClosed;
   await Promise.all([target.dispose(), target.dispose()]);
 });
+
+test('100 owned loopback lifecycles close the sockets used by each completed request',async()=>{
+  let disposed=0, completed=0;
+  const signal=AbortSignal.timeout(15_000);
+  for(let i=0;i<100;i++){
+    let socket;
+    const target=await createLoopbackHttpFixture({
+      adapter:identity,
+      state:{readInitialState:()=>stateSnapshot,
+        drain:()=>({pendingWork:0,seals:[],finalState:stateSnapshot}),
+        dispose(){disposed++;}},
+      route:defaultRoute,observeIngress:()=>ingress,
+      handler(request,response){
+        socket=request.socket;
+        response.end('{"ok":true}');
+      },
+    });
+    const actual={ticket:Object.freeze({}),signal,recordIngress(){},checkpoint:async()=>{}};
+    try{
+      assert.equal((await target.invoke(op,actual)).data.ok,true);
+      assert.equal((await target.drain(signal)).pendingWork,0);
+      completed++;
+    }finally{await target.dispose();}
+    assert(socket?.destroyed,'the socket used by the fixture request remained open');
+    await target.dispose();
+  }
+  assert.equal(completed,100);
+  assert.equal(disposed,100);
+});

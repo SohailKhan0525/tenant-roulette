@@ -47,3 +47,16 @@ Host: v24.22.3; linux/x64; AMD EPYC 9V74 80-Core Processor; 10 warm-ups and 30 m
 | replay one synthetic projection regression | 7.87 | 8.99 |
 
 The receipt classifier is not the full suite/pair comparator. Omitted receipt control fails as expected. These are synthetic component measurements, not HTTP overhead, memory-lifecycle, or maintained-integration evidence.
+
+## Matched receiver measurements
+
+Reproduce with `pnpm build && node bench/receiver-comparison.mjs`. [Raw data and all phases](../bench/recorded-receiver-linux-node24.json). Both modes performed 16 writes per sample, verified both final rows, and sealed 32 receipts. The comparison changes only the receipt consumer (discard versus validate and retain); it does not estimate full harness or HTTP network overhead. Setup, drain, and disposal are measured separately.
+
+| Receiver | Receipt consumer | Write phase median (ms) | p95 (ms) | Drain median (ms) |
+| --- | --- | ---: | ---: | ---: |
+| memory | discard | 0.050 | 0.216 | 0.012 |
+| memory | collect | 1.237 | 2.084 | 0.021 |
+| http | discard | 9.510 | 15.258 | 0.027 |
+| http | collect | 10.892 | 16.146 | 0.028 |
+
+A separate test verifies 100 owned loopback sockets close and their state disposal runs only once per fixture. This does not prove absence of heap growth, verify all OS process trees, or finish release verification.
