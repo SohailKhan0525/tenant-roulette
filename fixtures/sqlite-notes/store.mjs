@@ -4,11 +4,17 @@ import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
 
 export function createNotesStore(rows, principals, databasePath = ':memory:'){
-  const db=new DatabaseSync(databasePath);
-  try {
+  return openNotesStore(databasePath,principals,db=>{
     db.exec('CREATE TABLE notes (id TEXT PRIMARY KEY, owner TEXT NOT NULL, body TEXT NOT NULL)');
     const insert=db.prepare('INSERT INTO notes VALUES (?, ?, ?)');
     for(const {id,owner,body} of rows) insert.run(id,owner,JSON.stringify(body));
+  });
+}
+
+export function openNotesStore(databasePath, principals, initialize){
+  const db=new DatabaseSync(databasePath);
+  try {
+    initialize?.(db);
     const accountByCredential=new Map();
     const credentials=new Map();
     for(const [id,principal] of Object.entries(principals)){

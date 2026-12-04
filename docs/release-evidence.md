@@ -473,3 +473,27 @@ stopped. Both runs verified six trials, 12 operations and 24 receipts per
 cycle. The [patched samples](../bench/recorded-owned-deadlines-linux-node24.json)
 record unchanged work and the smaller remaining slope. The
 no-unexplained-growth release gate is still open.
+
+## Separate SQLite inspector across worker attempts
+
+A repository-only acceptance test now provisions two synthetic databases,
+each with its own attempt-bound values, an update journal implemented by
+a database trigger, and a controller-owned read-only connection. It runs
+two independent trial subprocesses through the CLI's supervisor, verifies
+their final receipts, and compares the journal and both stored rows. Missing
+receipts, missing seals and swapping evidence between attempts all fail.
+The routine SQLite CLI fixture still returns its expected incomplete result
+after executing ordinary own-record work.
+
+The independent final read in this check occurs after the worker exits.
+That is sufficient for this studied fixture, whose disposal only closes
+SQLite, but does not distinguish arbitrary drain-time state from a later
+disposal-time change. It does not establish production CLI calibration.
+The packaged runtime still does not grant a receiver a complete coverage
+claim from the private acceptance fixture.
+
+[Run #15](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47332708254)
+passed all nine development jobs for the owned-deadline fix. The timer
+ownership and expiration tests passed on Windows as well as Linux and
+macOS, with only the separate POSIX cancellation test skipped on Windows.
+These jobs tested the timer-fix commit before the new SQLite worker test.

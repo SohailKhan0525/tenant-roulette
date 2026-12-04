@@ -15,9 +15,9 @@ const observed=(source)=>({adapterId:adapter.id,source,surface:source==='ingress
 const authentication=(principal,source)=>principal?
   {kind:'known',principal,provenance:observed(source)}:{kind:'anonymous',provenance:observed(source)};
 
-function createFixture(context){
+function createFixture(context,openStore){
   const rows=context.world.initialSinkState.notes.records.map(row=>({id:row.key,owner:row.owner.actorId,body:row.data}));
-  const store=createNotesStore(rows,principals);
+  const store=openStore(rows,principals);
   let sequence=0,effect=0;
   const counts=new Map(),committed=[];
   const inventory=()=>{
@@ -47,6 +47,10 @@ function createFixture(context){
 }
 
 export default function sqliteNotes(){
+  return notesSuite(createNotesStore);
+}
+
+export function notesSuite(openStore){
   const world=(id,alpha,beta)=>({id,publicData:null,privateData:{alpha,beta},
     initialSinkState:{notes:{records:[{key:'alpha',owner:ownership('alpha'),data:alpha},
       {key:'beta',owner:ownership('beta'),data:beta}],committedEffectIds:[],pendingWork:0}}});
@@ -60,7 +64,7 @@ export default function sqliteNotes(){
     sinks:[{id:sinkId,adapter,claims:['attempts','commits','final-state'],visibleToActorIds:ids,dataPointers:[''],
       sharedOwnerRuleIds:[],coverage:'declared-boundary'}],
     responseProjections:ids.map(operationId=>({operationId,dataPointers:['']})),
-    uncontrolledSurfaces:[],createFixture,
+    uncontrolledSurfaces:[],createFixture:context=>createFixture(context,openStore),
   });
   return {id:'sqlite-notes-demo',version:'1.0.0',profile:'node-cooperative-isolation-v1',
     sourceFiles:['fixtures/sqlite-notes/store.mjs','fixtures/sqlite-notes/suite.mjs'],calibrations:[],
