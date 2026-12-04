@@ -1136,3 +1136,14 @@ verifies both ordinary authorized writes, then substitutes an inert
 fixture identity on one copied receipt solely for classification. It
 accepts only the linked operation and receipt, and does not establish
 ingress coverage or any application's real authorization behavior.
+
+## Development check: missing and late observer deliveries
+
+Three test-only runs use the installed fixture's normal two own-row writes
+and verify its attempt-bound digest against original receiver receipts,
+observed authorities and final owned rows. The healthy run retained all
+four timely receipts. Omitting one copied commit left an independently
+confirmed original write but an incomplete drain and no validated final
+state in the trial. Holding one authorized copy until drain retained
+exactly one late receipt, verified drain, and no permission violation.
+These checks do not change the artifact, CLI grading, or store coverage.
