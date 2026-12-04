@@ -251,3 +251,54 @@ test('owned direct workers are reaped after watchdog timeout and caller cancella
     }finally{controller.abort(); await result;}
   }
 });
+
+test('worker-local writes become recoverable only after a validated checkpoint',async t=>{
+  for(const stop of ['invoke','drain']){
+    await t.test(stop,async t=>{
+      const {dir,path}=files(t,'');
+      const marker=join(dir,'writes-complete');
+      writeFileSync(path,imports+`
+        import {writeFileSync} from 'node:fs';
+        export default function(){
+          const suite=fixtureSuite();
+          const scenario=suite.scenarios[0];
+          const make=scenario.createFixture;
+          scenario.createFixture=ctx=>{
+            const fixture=make(ctx);
+            return {...fixture,async invoke(operation,obs){
+              const result=await fixture.invoke(operation,obs);
+              if(operation.operationId==='alpha'){
+                await fixture.invoke(operation,{...obs,recordIngress(){}});
+              }else{
+                writeFileSync(${JSON.stringify(marker)},'done');
+                if(${JSON.stringify(stop)}==='invoke') process.exit(17);
+              }
+              return result;
+            },drain(){process.exit(17);}};
+          };
+          return suite;
+        }
+      `);
+      const outcome=await makeIsolatedTrialRunner(path,1)(request,controls());
+      assert.ok(existsSync(marker),'both workers completed the same ordinary writes');
+      assert.equal(outcome.final,undefined);
+      assert.equal(outcome.drain,'not-run');
+      assert.ok(outcome.findings.some(f=>f.code==='FIXTURE_ERROR'&&!f.violation));
+      if(stop==='invoke'){
+        assert.equal(outcome.status,'error');
+        assert.equal(outcome.initialState,undefined);
+        assert.deepEqual(outcome.events,[]);
+        assert.equal(outcome.responses.size,0);
+        assert.ok(outcome.findings.every(f=>!f.violation));
+      }else{
+        assert.equal(outcome.events.length,6);
+        assert.equal(outcome.responses.size,2);
+        assert.equal(outcome.dispose,'unknown');
+        const {adjudicateCompletedTrial}=await import('../dist/adjudicate.js');
+        const scenario=fixtureSuite().scenarios[0];
+        const reviewed=adjudicateCompletedTrial(outcome,scenario,scenario.worlds.baseline,request.limits);
+        assert.ok(reviewed.findings.some(f=>f.code==='FORBIDDEN_EFFECT'&&f.violation));
+      }
+    });
+  }
+});

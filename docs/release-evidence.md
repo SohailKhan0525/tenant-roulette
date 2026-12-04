@@ -4,7 +4,7 @@
 
 | Requirement | State | Evidence |
 |---|---|---|
-| Current Linux tests | passed | 77/77 on Node 24.22.3 x64 for the new CLI cancellation channel. |
+| Current Linux tests | passed | 80/80 on Node 24.22.3 x64 with the evidence recovery test; 77-test package source already passed run #5. |
 | Cross-platform development matrix | passed with one documented Windows skip | Run #5 verified all nine combinations for the current packed source. The exact 1.0 matrix remains pending. |
 | Packed consumer | passed for development | All nine jobs produced the same 86-file archive and installed it offline with scripts off. ESM, CJS dynamic import, types, schemas, CLI and example passed. |
 | Fresh supervised process per trial | passed on Linux | Fresh state, source mismatch, watchdog and cancellation tested. |
@@ -146,3 +146,14 @@ unattributed fixture receipts). Both omission controls reported
 `UNATTRIBUTED_EFFECT` and inconclusive, and both healthy controls reported
 no violation. The overall suite remained inconclusive, as the remaining
 required coverage is not provided. Ten trials and twenty operations ran.
+
+## Evidence recovery boundary
+
+A local regression repeats the same three ordinary writes to their own records
+and ends the worker at two different points. If it exits before sending the
+pre-drain checkpoint, the supervisor neither invents a finding nor recovers
+the unsent receipts. If it exits during drain, the validated checkpoint retains
+six receipts and the directly evidenced excess write finding. The final
+snapshot is still absent and disposal remains unknown. This verifies that
+limited boundary; it does not establish event-by-event streaming, persistent
+recovery after supervisor exit, or paired-world proof after interruption.
