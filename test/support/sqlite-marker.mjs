@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import suite,{allocateNotes} from '../../fixtures/sqlite-notes/inspected.mjs';
 
 export const caseId='controller-cell';
+export const notesMarkerControl=caseId;
 export function inspectedNotes(id,rows,calibrationId){
   const reader=allocateNotes(id,rows,calibrationId===caseId);
   if(calibrationId!==caseId)return reader;
@@ -22,12 +23,7 @@ export function inspectedNotes(id,rows,calibrationId){
         .run(JSON.stringify('controller-marker'),JSON.stringify('saved'),id);
       if(changed.changes!==1)throw Error('Marker outside expected state');
     }
-    return {mark,inspect:reader.read,read(){
-      const value=reader.read();
-      if(!value.changes.length)return value;
-      mark();
-      return reader.read();
-    },close(){try{writer.close();}finally{reader.close();}}};
+    return {mark,inspect:reader.read,read:reader.read,close(){try{writer.close();}finally{reader.close();}}};
   }catch(error){try{writer?.close();}finally{reader.close();}throw error;}
 }
 export default function markerSuite(context){

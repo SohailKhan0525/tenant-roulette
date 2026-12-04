@@ -567,3 +567,22 @@ evidence. The installed CLI reports the expected inconclusive control
 with an observation gap while preserving ordinary subject results.
 The generic gap alone still cannot grant complete receiver coverage or
 attribute the controller marker to a subject write.
+
+## Verified calibration grading and nine measured defaults
+
+[Run #17](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47336578673)
+passed all nine cells for the preceding 93-file development archive. The
+previously failing Windows/Node 26 health test passed. All nine default demos
+returned coverage summaries: 117–200 of 200 planned schedules in
+106.566–118.465 seconds. All overall verdicts remained inconclusive. See
+[exact measurements](../bench/ci17-default-demo.json). These are nine single
+runs, not cross-platform latency guarantees.
+
+The next revision distinguishes the designated positive SQLite marker control
+from the same generic gap diagnostic with no confirmed independent transition.
+Only the exact controller-owned synthetic read pair, bound to its trial,
+scenario and calibration control, is eligible. Negative CLI checks with
+missing, stale, unchanged or corrupted observations fail that control,
+even when they produce the same observation-gap finding. No subject trial
+earns credit from the marker. The declared effect surface and overall
+calibration remain incomplete pending the other required proofs.

@@ -3,19 +3,32 @@ import {randomUUID} from 'node:crypto';
 import {confirmedDrainRead,emptyTrial,makeIsolatedTrialRunner} from './isolated-trial.js';
 import {cloneJson,equalJson} from './json.js';
 import {digestJson} from './witness.js';
+import {adjudicateCompletedTrial} from './adjudicate.js';
+import type {Trial} from './trial.js';
 import type {TrialRunner} from './trial-executor.js';
 import type {ControlledRecord,IsolationSuite,JsonValue} from './types.js';
 
 interface Reader {
   read():unknown;
+  inspect?():unknown;
+  mark?():void;
   close():void;
 }
 type OpenReader=(attempt:string,seedRows:readonly ControlledRecord[],calibrationId?:string)=>Reader;
 const snapshot=(reader:Reader)=>cloneJson(reader.read(),{maxBytes:16384});
 
+// These entries are created only in the supervisor and keyed by the returned receipt.
+const markerResults=new WeakMap<Trial,{scenario:string;control:string;positive:boolean}>();
+export function consumeNotesMarker(trial:Trial,scenario:string,control:string){
+  const result=markerResults.get(trial);
+  if(!result)return undefined;
+  markerResults.delete(trial);
+  return result.scenario===scenario && result.control===control && result.positive;
+}
+
 export function inspectedNotesRunner(entry:{path:string;entryDigest:string},seed:number,suite:IsolationSuite,
-    identity:{verified:boolean;digest:string},open:unknown):TrialRunner {
-  return async (request,signal)=>{
+    identity:{verified:boolean;digest:string},open:unknown,markerControl?:unknown):TrialRunner {
+  const run:TrialRunner=async (request,signal)=>{
     if(signal.aborted)return emptyTrial('cancelled','SCHEDULE_MISMATCH');
     const scenario=suite.scenarios.find(item=>item.id===request.scenarioId);
     const sink=scenario?.sinks[0];
@@ -23,16 +36,27 @@ export function inspectedNotesRunner(entry:{path:string;entryDigest:string},seed
     const rows=world?.initialSinkState.notes?.records;
     if(typeof open!=='function'||!identity.verified||!rows||!sink||scenario?.sinks.length!==1||
        sink.id!=='notes'||!request.expectedSetup)return emptyTrial('inconclusive','OBSERVER_GAP');
+    const challenge=markerControl!==undefined && request.calibrationId===markerControl &&
+      suite.calibrations.some(c=>c.id===markerControl && c.scenarioId===scenario.id && c.kind==='sink-bypass' &&
+        equalJson(c.surfaceIds,['effect:notes']) && equalJson(c.acceptableVerdicts,['inconclusive']) &&
+        equalJson(c.requiredFindingCodes,['OBSERVER_GAP']));
     const attempt=randomUUID();
     let reader:Reader|undefined;
     let closed=false;
     try {
       reader=(open as OpenReader)(attempt,cloneJson(rows) as unknown as ControlledRecord[],request.calibrationId);
       // Detach both reads from fixture objects, bounding their serialized sizes.
-      let before:JsonValue|undefined, after:JsonValue|undefined;
+      let before:JsonValue|undefined, after:JsonValue|undefined, drained:JsonValue|undefined;
       try {before=snapshot(reader);}catch{/* Still exercise the ordinary operations. */}
       const runner=makeIsolatedTrialRunner(entry.path,seed,identity.digest,async binding=>{
         if(binding.attempt!==attempt||!reader)throw Error('Unknown inspection attempt');
+        if(challenge){
+          if(binding.role!=='calibration'||!reader.inspect||!reader.mark)throw Error('Missing marker control');
+          drained=cloneJson(reader.inspect(),{maxBytes:16384});
+          reader.mark();
+          after=cloneJson(reader.inspect(),{maxBytes:16384});
+          return {attempt,digest:digestJson([drained,after])};
+        }
         after=snapshot(reader);
         return {attempt,digest:digestJson(after)};
       },{id:attempt,entryDigest:entry.entryDigest});
@@ -58,6 +82,29 @@ export function inspectedNotesRunner(entry:{path:string;entryDigest:string},seed
           predicted.set(data.key,{...prior,data:data.value!});
         }
         const records=[...predicted.values()];
+        if(challenge && drained!==undefined && after!==undefined && confirmed?.attempt===attempt &&
+           confirmed.role==='calibration' && confirmed.definitionDigest===request.definitionDigest &&
+           confirmed.digest===digestJson([drained,after]) &&
+           adjudicateCompletedTrial(trial,scenario,world,request.limits,sink.adapter).status==='no-violation-observed' &&
+           equalJson(request.operationIds,['alpha','beta']) && trial.events.length===4 &&
+           request.operationIds.every(id=>{
+             const events=trial.events.filter(e=>e.op.id===id);
+             const [a,c]=events;
+             return events.length===2 && a?.effect.stage==='attempted' && c?.effect.stage==='committed' &&
+               !a.late && !c.late && a.effect.effectId===c.effect.effectId &&
+               equalJson(a.effect.data,{id}) && equalJson(c.effect.data,{key:id,value:'saved'});
+           }) &&
+           changes.length===2 &&
+           equalJson(before,{attempt,records:rows,changes:[]}) && equalJson(drained,{attempt,records,changes}) &&
+           equalJson(trial.final?.sinkState.notes?.records,records) &&
+           records.some(r=>r.key==='alpha' && r.owner.kind==='actor' && r.owner.actorId==='alpha' && r.data==='saved') &&
+           equalJson(after,{attempt,records:records.map(r=>r.key==='alpha'?{...r,data:'controller-marker'}:r),
+             changes:[...changes,['alpha','alpha','saved','controller-marker']]})){
+          const result:Trial & {adapter?:typeof sink.adapter}={...trial,status:'inconclusive',
+            findings:[{code:'OBSERVER_GAP',sinkId:sink.id,violation:false}]};
+          markerResults.set(result,{scenario:scenario.id,control:request.calibrationId!,positive:true});
+          return result;
+        }
         if(confirmed?.attempt===attempt&&after!==undefined&&confirmed.digest===digestJson(after)&&
            changes.length===request.operationIds.length&&equalJson(before,{attempt,records:rows,changes:[]})&&
            equalJson(after,{attempt,records,changes})&&equalJson(trial.final?.sinkState.notes?.records,records))return trial;
@@ -65,5 +112,11 @@ export function inspectedNotesRunner(entry:{path:string;entryDigest:string},seed
       return {...trial,status:'inconclusive',findings:[...trial.findings,{code:'OBSERVER_GAP',sinkId:sink.id,violation:false}]};
     }catch{return emptyTrial('inconclusive','OBSERVER_GAP');}
     finally{if(!closed)try{reader?.close();}catch{/* Already returning an incomplete attempt. */}}
+  };
+  return async(request,signal)=>{
+    const result=await run(request,signal);
+    if(request.calibrationId!==undefined && request.calibrationId===markerControl && !markerResults.has(result))
+      markerResults.set(result,{scenario:request.scenarioId,control:request.calibrationId,positive:false});
+    return result;
   };
 }

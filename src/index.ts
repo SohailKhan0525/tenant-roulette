@@ -1,3 +1,4 @@
+import {consumeNotesMarker} from './inspected-notes-runner.js';
 import {createDeadline} from './deadline.js';
 import {randomUUID} from 'node:crypto';
 import {equalJson} from './json.js';
@@ -133,6 +134,7 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
   for(const s of replayScenario?[replayScenario]:suite.scenarios){
     let adapter:AdapterIdentity|undefined;
     let scenarioComplete=0;
+    const markerGrades=new Map<string,boolean>();
     let seal=true, reset=true;
     const gates=new Map<string,import('./types.js').GateKey>();
     const setup=trialRunner?{
@@ -152,7 +154,10 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
             ...(adapter?{expectedAdapter:adapter}:{}),
             ...(witness?{expectedDigests:witness.adapterDigests}:{})},signal)
         : await runTrial(selected,world,limits,signal,opts,adapter,witness?.adapterDigests);
+      const marker=role==='control' && calibrationId ? consumeNotesMarker(result,s.id,calibrationId):undefined;
       if(trialRunner) result=adjudicateCompletedTrial(result,selected,world,limits,adapter,witness?.adapterDigests);
+      if(marker!==undefined && calibrationId)markerGrades.set(calibrationId,marker && result.status==='inconclusive' &&
+        result.findings.length===1 && result.findings[0]?.code==='OBSERVER_GAP' && result.findings[0]?.sinkId==='notes');
       const id=`trial-${trials.length+1}`;
       if(result.adapter&&!Object.hasOwn(adapterDigests,result.adapter.id))
         adapterDigests[result.adapter.id]=result.adapter.sourceDigest;
@@ -226,7 +231,7 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
           result='violation';codes=[...codes,'PRIVATE_DATA_INFLUENCE'];
         }
       }
-      const passed=!!(a?.adapter&&adapter&&equalJson(adapter,a.adapter)&&result&&
+      const passed=!!(markerGrades.get(control.id)!==false&&a?.adapter&&adapter&&equalJson(adapter,a.adapter)&&result&&
         control.acceptableVerdicts.includes(result)&&control.requiredFindingCodes.every(x=>codes.includes(x)));
       calibration.push({caseId:control.id,scenarioId:s.id,kind:control.kind,surfaceIds:control.surfaceIds,
         adapterDigests:a?.adapter?{[a.adapter.id]:a.adapter.sourceDigest}:{},expectedVerdicts:control.acceptableVerdicts,

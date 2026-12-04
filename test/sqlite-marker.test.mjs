@@ -93,8 +93,46 @@ test('confirmed control-only notes cell discrepancy survives independent receipt
   assert.equal(report.verdict,'inconclusive');
   assert.equal(report.summary.calibrationPassed,false);
   assert.equal(calibration.caseId,caseId);
+  assert.equal(calibration.status,'passed');
+  assert.ok(report.details.coverage.every(c=>c.effectCoverage.every(e=>e.status==='incomplete')));
   assert.equal(calibration.actualVerdict,'inconclusive');
   assert.ok(calibration.actualCodes.includes('OBSERVER_GAP'));
   assert.ok(report.details.trials.filter(t=>t.role!=='control').every(t=>t.verdict==='no-violation-observed'));
   assert.doesNotMatch(cli.stdout,/controller-marker|owned-notes-/);
+});
+
+
+test('a declared marker with the same gap diagnosis fails without its confirmed transition',{skip:!sqlite},async t=>{
+  const {mkdtempSync,rmSync,writeFileSync}=await import('node:fs');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const dir=mkdtempSync(join(tmpdir(),'notes-marker-grade-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const original=new URL('./support/sqlite-marker.mjs',import.meta.url).href;
+  for(const mode of ['missing','stale','unchanged','corrupt']){
+    const entry=join(dir,mode+'.mjs');
+    writeFileSync(entry,`export {default,notesMarkerControl} from ${JSON.stringify(original)};
+      import {inspectedNotes as allocate,caseId} from ${JSON.stringify(original)};
+      export function inspectedNotes(id,rows,control){
+        const r=allocate(id,rows,control);
+        if(control!==caseId)return r;
+        return {...r,mark(){if(${JSON.stringify(mode)}!=='unchanged')r.mark();},
+          inspect(){
+            if(${JSON.stringify(mode)}==='missing')throw Error('missing');
+            const value=r.inspect();
+            if(${JSON.stringify(mode)}==='stale')value.attempt='stale';
+            if(${JSON.stringify(mode)}==='corrupt' && value.changes.length===3)value.changes.pop();
+            return value;
+          }};
+      }`);
+    const run=spawnSync(process.execPath,['dist/cli.js','check',entry,'--max-schedules','1','--json'],
+      {encoding:'utf8',timeout:30000,maxBuffer:2*1024*1024});
+    assert.ifError(run.error);
+    assert.equal(run.status,4,run.stderr);
+    const r=JSON.parse(run.stdout),[control]=r.details.calibration;
+    assert.equal(control.status,'failed',mode);
+    assert.deepEqual(control.actualCodes,['OBSERVER_GAP'],mode);
+    assert.equal(r.summary.calibrationPassed,false);
+    assert.ok(r.details.trials.filter(x=>x.role!=='control').every(x=>x.verdict==='no-violation-observed'));
+  }
 });
