@@ -104,6 +104,19 @@ async function replayImplementation(input:IsolationSuite,serialized:unknown,
 
 const emergencyReportBytes=65_536;
 const reportBytes=(value:unknown)=>Buffer.byteLength(JSON.stringify(value));
+// Fixed JSON keys, enum values, messages, safe integer and synthetic ID widths,
+// and both trial links fit in 1,800 bytes before declaration labels (ASCII IDs).
+// Include all 48 retained diagnoses even for a two-operation scenario.
+function linkedProofBudget(s:ScenarioSpec):number {
+  const width=(ids:readonly string[])=>Math.max(4,...ids.map(id=>id.length));
+  const actor=width(s.actors.map(a=>a.id));
+  const sink=width(s.sinks.map(v=>v.id));
+  const adapter=width(s.sinks.map(v=>v.adapter.id));
+  const rule=width(s.operations.flatMap(o=>o.effectRules.map(r=>r.id)));
+  const shared=width(s.sinks.flatMap(v=>v.sharedOwnerRuleIds));
+  return 1800+2*s.id.length+3*width(s.operations.map(o=>o.id))+6*sink+2*adapter+
+    5*actor+rule+Math.max(shared,actor);
+}
 const omittedSurfaces=(count:number)=>`Omitted ${count} declared uncontrolled surface names to fit the report byte limit.`;
 const pendingControl=(c:IsolationSuite['calibrations'][number]):CalibrationRecord=>({
   caseId:c.id,scenarioId:c.scenarioId,kind:c.kind,surfaceIds:c.surfaceIds,expectedVerdicts:c.acceptableVerdicts,
@@ -166,7 +179,7 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
   const evidence:EvidenceRecord[]=[];
   const witnesses:ReplayWitness[]=[];
   const reductions:ReductionRecord[]=[];
-  let shrinkTrials=0;
+  let shrinkTrials=0, omittedTapes=0;
   const adapterDigests:Record<string,string>={};
   let planned=0,complete=0,operations=0,receipts=0,omitted=0;
   let stopReason:FindingCode|'CANCELLED'|null=null;
@@ -200,12 +213,27 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
     const markerGrades=new Map<string,boolean>();
     let seal=true, reset=true;
     const gates=new Map<string,import('./types.js').GateKey>();
+    // Never spend the space held for a matched unit on optional tape copies.
+    let tapeAllowance=0;
+    const proofBytes=linkedProofBudget(s);
+    function admitUnit(count:number, subject:boolean):boolean {
+      const perTrial=1024+(subject?48*proofBytes:0);
+      // Includes one relational finding with links, or the distinct control codes,
+      // adapter digest and trial references. Pending minimum scope is already charged.
+      const mandatory=count*perTrial+proofBytes+2048;
+      const free=limits.maxReportBytes-emergencyReportBytes-estimate()-
+        reportBytes([...gates.values()])-mandatory;
+      if(free<0 || stopReason){stopReason='LIMIT_REACHED';return false;}
+      tapeAllowance=free;
+      return true;
+    }
     const setup=trialRunner?{
       baseline:describeSetup(s,s.worlds.baseline),variant:describeSetup(s,s.worlds.variant),
     }:undefined;
     const evaluate=async(role:TrialRecord['role'],variant:boolean,index:number,
         opts:Parameters<typeof runTrial>[4],override?:ScenarioSpec,calibrationId?:string):Promise<AttachedTrial|undefined>=>{
-      if(!budget()){stopReason='LIMIT_REACHED';return undefined;}
+      if(signal.aborted || stopReason || trials.length>=limits.maxTrials ||
+          (admitUntil!==undefined && Date.now()>=admitUntil)){stopReason='LIMIT_REACHED';return undefined;}
       const at=Date.now(),world=variant?s.worlds.variant:s.worlds.baseline;
       const selected=override??s;
       const idsForTrial=selected.operations.map(o=>o.id);
@@ -228,8 +256,10 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
       const ids:string[]=[], proofs:string[]=[];
       const effectLabels=new Map<string,string>();
       const tapeBytes=Buffer.byteLength(JSON.stringify(result.decisions));
-      const retainTape=estimate()+tapeBytes<limits.maxReportBytes-emergencyReportBytes;
-      if(!retainTape) stopReason='LIMIT_REACHED';
+      // A released gate may also be copied into coverage. Charge it a second time.
+      const retainTape=tapeBytes*2<=tapeAllowance;
+      if(retainTape)tapeAllowance-=tapeBytes*2;
+      else if(result.decisions.length)omittedTapes++;
       if(role!=='control'&&role!=='shrink'){
         seal&&=result.drain==='verified';reset&&=result.initial==='verified';
         if(retainTape) for(const decision of result.decisions){
@@ -264,6 +294,7 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
     planned+=witness?1:limits.maxSchedules;
     let candidate:{finding:Finding;decisions:AttachedTrial['decisions']}|undefined;
     for(let i=0;i<(witness?1:limits.maxSchedules);i++){
+      if(!admitUnit(3,true))break;
       const strategy=i===0?'sequential':i===1?'reversed':'seeded';
       const from=findings.length;
       const a=await evaluate('baseline',false,i,witness?{replay:witness.decisions}:{strategy,seed:(seed+i)>>>0});
@@ -290,7 +321,8 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
     if(!witness) for(const control of suite.calibrations.filter(c=>c.scenarioId===s.id)){
       const first=trials.length;
       const overridden={...s,createFixture:control.createFixture};
-      const a=await evaluate('control',false,0,{strategy:'seeded',seed},overridden,control.id);
+      const a=admitUnit(control.kind==='foreign-data'?3:1,false)
+        ? await evaluate('control',false,0,{strategy:'seeded',seed},overridden,control.id):undefined;
       let codes=a?.findings.map(f=>f.code)??[];
       let result=a?.status??null;
       const observedResponses:string[]=[];
@@ -325,7 +357,7 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
           supportsNotesControl(a,control.kind,markerGrades.get(control.id)===true,s.operations.length))
         effectControls.add(control.kind);
       calibration.push({...pendingControl(control),
-        adapterDigests:a?.adapter?{[a.adapter.id]:a.adapter.sourceDigest}:{},actualVerdict:result,actualCodes:codes,
+        adapterDigests:a?.adapter?{[a.adapter.id]:a.adapter.sourceDigest}:{},actualVerdict:result,actualCodes:[...new Set(codes)],
         status:passed?'passed':a?'failed':'not-run',trialIds:trials.slice(first).map(t=>t.id)});
       pending?.controls.delete(control.id);
     }
@@ -378,7 +410,7 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
                 ++invalid;
                 continue;
               }
-              if(shrinkTrials+3>limits.maxShrinkTrials||trials.length+3>limits.maxTrials||!budget()){
+              if(shrinkTrials+3>limits.maxShrinkTrials||trials.length+3>limits.maxTrials||!budget()||!admitUnit(3,false)){
                 shrinkHitBudget=true; break search;
               }
               const operationIds=new Set(next.map(o=>o.id));
@@ -451,6 +483,7 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
       trials,calibration,coverage,evidence,reduction:reductions,stopReason,truncated:stopReason==='LIMIT_REACHED',
       privacyMode:'summary',omittedBenignEvidenceRecords:omitted,warnings:[
         'Bounded local observations do not establish complete tenant isolation.',
+        ...(omittedTapes?[`Omitted ${omittedTapes} nonempty trial decision tapes for space. Empty trial tapes supply no replay evidence.`]:[]),
         ...(witness?[`Replay of ${witness.runId}:${witness.id}.`]:[]),
         ...(options.evidence==='synthetic-values'?['Synthetic value export is not supported; summary emitted.']:[])
       ]}};

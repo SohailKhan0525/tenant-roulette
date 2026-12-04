@@ -767,3 +767,36 @@ before either writes. The regression separately verifies receiver receipts,
 unchanged state while parked, final state, and no overlap when bypassing
 only the rendezvous. This is fixture-specific healthy evidence, not
 independent ingress proof or a clean subject verdict.
+
+## Development check: whole-unit report admission
+
+Private development run [#28](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47357077480)
+passed all nine jobs at source `37e339a89514cf06d03cb2bb78c643a5278cac65`.
+All nine consumed the same 94-file development archive, SHA-256
+`3b1bf6746cf3724c28907c12e4db3abe6b48a6cebb7ea6a5e9667232555ce179`.
+
+The next development build reserves report bytes before the first callback
+of a matched schedule or control. In a Linux Node 24.22.3 regression of
+a package-owned fixture, 355,233 bytes refused both units without a callback;
+355,234 bytes admitted the first three executions and refused the second unit.
+The earlier finding and evidence references survived. All three optional
+presentation tapes were omitted, and the distinct saved witness still
+replayed the same finding signature. A tight cap can refuse a fixture even
+if its eventual output would have fit. Deadline, cancellation, or trial
+limits can still interrupt an admitted schedule. These tests are not a
+proof of a universal bound for future report shapes.
+
+A local Linux Node 24.22.3 run passed all 115 tests and the 94-file offline
+installed-package checks, including the installed overlap example. Its
+development archive SHA-256 was
+`7188ed05b8a2ea2403505529133053c15362e0d6baa827ca46f8cd74ed6671c7`;
+the next hosted matrix must independently verify its own exact archive.
+
+On the prior source at 37e339a, 300 owned cycles of each transport verified
+six trials, 12 operations, and 24 receipts per cycle. After 10 warmups and
+an idle interval, the final post-GC heap remained 406,744 bytes above the
+direct baseline and 554,392 bytes above the loopback baseline. The sampled
+idle endpoints exposed zero server, socket, or timeout resources of the
+tracked types. A single loopback diagnostic with 300 warmups and 300 measured
+cycles finished below its post-GC heap baseline, while its sampled RSS still
+increased. This does not close the memory gate.

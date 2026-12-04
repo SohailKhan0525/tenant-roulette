@@ -44,11 +44,11 @@ test('static report rows and the emergency reserve fit at the exact admission bo
   assert.equal(calls,0);
   assert.ok(Buffer.byteLength(JSON.stringify(stopped))<=minimum);
 
-  for(const cap of [524288,262144]){
-    if(cap===262144)suite.calibrations=suite.calibrations.slice(0,64);
-    const report=cap===524288?await run(cap):await runIsolationSuite(suite,{seed:1,
+  for(const cap of [786432,548000]){
+    if(cap===548000)suite.calibrations=suite.calibrations.slice(0,64);
+    const report=cap===786432?await run(cap):await runIsolationSuite(suite,{seed:1,
       limits:{maxReportBytes:cap,maxSchedules:40,maxTrials:120,lateObservationMs:0}});
-    if(cap===262144){
+    if(cap===548000){
       assert.equal(report.details.stopReason,'LIMIT_REACHED');
       assert.ok(report.summary.completedSchedules>0 && report.summary.completedSchedules<40);
       assert.equal(report.completed,false);

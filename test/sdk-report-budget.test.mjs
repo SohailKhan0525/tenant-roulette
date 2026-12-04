@@ -23,10 +23,11 @@ test('SDK budgets final scope declarations and preserves linked findings',async(
     const json=JSON.stringify(report);
     validateIsolationReport(report);
     assert.ok(Buffer.byteLength(json)<=maxReportBytes);
-    assert.equal(report.verdict,'violation');
+    assert.equal(report.verdict,maxReportBytes===262144?'inconclusive':'violation');
     assert.equal(report.completed,false);
     const finding=report.findings.find(f=>f.code==='PRIVATE_DATA_INFLUENCE');
-    assert.ok(finding?.evidenceIds.length);
+    if(maxReportBytes===262144)assert.equal(report.summary.trials,0);
+    else assert.ok(finding?.evidenceIds.length);
     assert.ok(report.findings.every(f=>f.evidenceIds.every(id=>report.details.evidence.some(e=>e.id===id))));
     assert.doesNotMatch(json,/inert-(variant|base)-value/);
     assert.deepEqual(report.details.coverage.map(c=>c.scenarioId),suite.scenarios.map(s=>s.id));
