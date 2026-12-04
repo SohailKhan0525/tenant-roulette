@@ -40,7 +40,12 @@ test('only the independently calibrated notes scenario earns effect coverage',{s
     const [alpha,beta]=report.details.coverage;
     assert.equal(report.verdict,'inconclusive');
     assert.equal(report.summary.calibrationPassed,false);
-    assert.deepEqual(alpha.effectCoverage,[{surfaceId:'effect:notes',status:mode==='complete'?'complete':'incomplete'}],mode);
+    const controlSummary = report.details.calibration.filter(c => c.scenarioId === alpha.scenarioId)
+      .map(c => ({kind: c.kind, status: c.status, codes: c.actualCodes,
+        trials: report.details.trials.filter(t => c.trialIds.includes(t.id))
+          .map(t => [t.verdict, t.durationMs, t.initialStateStatus, t.drainStatus, t.disposeStatus, t.operationsSettled])}));
+    assert.deepEqual(alpha.effectCoverage,[{surfaceId:'effect:notes',status:mode==='complete'?'complete':'incomplete'}],
+      JSON.stringify({mode, controls: controlSummary}));
     assert.equal(beta.effectCoverage[0].status,'incomplete');
     assert.ok(alpha.authorityCoverage.concat(alpha.responseCoverage).every(c=>c.status==='incomplete'));
     if(['complete','gap-only','late-as-early'].includes(mode))

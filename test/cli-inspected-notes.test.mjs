@@ -27,7 +27,8 @@ test('CLI reconciles independent SQLite reads without granting calibration cover
           }};
         }`);
       const run=spawnSync(process.execPath,[cli,'check',entry,'--max-schedules','1','--json'],
-        {encoding:'utf8',timeout:30000,maxBuffer:2*1024*1024});
+        // Allow the CLI's 120 s deadline to report before the outer harness stops it.
+        {encoding:'utf8',timeout:125_000,maxBuffer:2*1024*1024});
       assert.ifError(run.error);
       assert.equal(run.status,4,run.stderr);
       const report=JSON.parse(run.stdout);
