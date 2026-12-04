@@ -1,84 +1,20 @@
 import {createDeadline} from './deadline.js';
 import { randomUUID } from 'node:crypto';
 import {
-  createServer, request as localRequest, validateHeaderName, validateHeaderValue,
+  createServer, type ClientRequest,
   type IncomingMessage, type ServerResponse,
 } from 'node:http';
 import { addAbortListener } from 'node:events';
 import type { Socket } from 'node:net';
 
-import { cloneJson } from './json.js';
+import {CORRELATION, HOST, IO_TIMEOUT, MAX_HEADERS, LoopbackFixtureError, fixtureError, prepare, sendLoopbackRequest} from './loopback-request.js';
 import type {
-  Authority, Fixture, Invocation, JsonValue, LoopbackHttpFixtureOptions, LoopbackRequest,
+  Authority, Fixture, Invocation, LoopbackHttpFixtureOptions,
   OperationContext, Outcome,
 } from './types.js';
 export type { LoopbackHttpFixtureOptions, LoopbackRequest } from './types.js';
 
-const HOST = '127.0.0.1';
-const CORRELATION = 'x-tenant-roulette-local-correlation';
-const MAX_BODY = 65_536;
-const MAX_HEADERS = 16_384;
-const MAX_PATH = 4_096;
 const MAX_IN_FLIGHT = 128;
-const IO_TIMEOUT = 30_000;
-const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
-const RESERVED = new Set([
-  CORRELATION, 'host', 'content-length', 'transfer-encoding', 'connection',
-  'content-encoding', 'content-type', 'expect', 'upgrade', 'trailer', 'te',
-  'keep-alive', 'proxy-authorization', 'proxy-connection',
-]);
-
-class LoopbackFixtureError extends Error {}
-
-function fixtureError(reason: string): LoopbackFixtureError {
-  // Only call with fixed adapter diagnostics; input, values and nonce stay private.
-  return new LoopbackFixtureError(`Loopback fixture: ${reason}`);
-}
-
-function prepare(route: LoopbackRequest): {
-  method: string; path: string; headers: Record<string, string>; payload: string | undefined;
-} {
-  const { method, path } = route;
-  if (!METHODS.has(method) || typeof path !== 'string' || !path.startsWith('/') ||
-      path.startsWith('//') || path.length > MAX_PATH || /[\\#\x00-\x20\x7f-\uffff]/u.test(path)) {
-    throw fixtureError('only local origin-form paths and supported methods are allowed');
-  }
-  if (route.headers === null || typeof route.headers !== 'object' ||
-      (Object.getPrototypeOf(route.headers) !== Object.prototype &&
-       Object.getPrototypeOf(route.headers) !== null)) {
-    throw fixtureError('headers must be a plain record');
-  }
-  const headers: Record<string, string> = Object.create(null) as Record<string, string>;
-  let headerBytes = 0;
-  for (const [key, value] of Object.entries(route.headers)) {
-    const name = key.toLowerCase();
-    if (RESERVED.has(name) || Object.hasOwn(headers, name) || typeof value !== 'string') {
-      throw fixtureError('reserved, duplicate, or non-string header');
-    }
-    try {
-      validateHeaderName(key);
-      validateHeaderValue(key, value);
-    } catch {
-      throw fixtureError('invalid HTTP header');
-    }
-    headerBytes += Buffer.byteLength(key) + Buffer.byteLength(value) + 4;
-    if (headerBytes > MAX_HEADERS / 2) throw fixtureError('request headers are too large');
-    headers[name] = value;
-  }
-  if (method === 'GET' && route.body !== null) throw fixtureError('GET requires a null body');
-  let payload: string | undefined;
-  if (method !== 'GET') {
-    try {
-      payload = JSON.stringify(cloneJson(route.body, { maxBytes: MAX_BODY }));
-      if (Buffer.byteLength(payload) > MAX_BODY) throw fixtureError('request body is too large');
-    } catch {
-      throw fixtureError('invalid or oversized JSON body');
-    }
-    headers['content-length'] = String(Buffer.byteLength(payload));
-    headers['content-type'] = 'application/json';
-  }
-  return { method, path, headers, payload };
-}
 
 function extractCorrelation(req: IncomingMessage): string | undefined {
   const values: string[] = [];
@@ -116,7 +52,7 @@ export async function createLoopbackHttpFixture(options: LoopbackHttpFixtureOpti
   const adapter = Object.freeze({ ...options.adapter });
   const pending = new Map<string, Pending>();
   const sockets = new Set<Socket>();
-  const requests = new Set<ReturnType<typeof localRequest>>();
+  const requests = new Set<ClientRequest>();
   const handlers = new Set<Promise<void>>();
   let closing = false;
   let draining = false;
@@ -233,53 +169,7 @@ export async function createLoopbackHttpFixture(options: LoopbackHttpFixtureOpti
     const deadline = createDeadline(IO_TIMEOUT);
     try {
       const signal = AbortSignal.any([context.signal, deadline.signal]);
-      const outcome = await new Promise<Outcome>((resolve, reject) => {
-        const req = localRequest({
-          protocol: 'http:', hostname: HOST, port, family: 4, agent: false,
-          path: plan.path, method: plan.method, timeout: IO_TIMEOUT, signal,
-          maxHeaderSize: MAX_HEADERS,
-          headers: { ...plan.headers, [CORRELATION]: nonce, connection: 'close' },
-        }, response => {
-          const fail = (reason: string) => {
-            reject(fixtureError(reason));
-            response.destroy();
-            req.destroy();
-          };
-          response.on('error', () => reject(fixtureError('response stream failed')));
-          response.on('aborted', () => reject(fixtureError('local response was incomplete')));
-          const status = response.statusCode ?? 0;
-          const kind = status >= 200 && status < 300 ? 'allowed'
-            : status === 401 || status === 403 ? 'denied' : null;
-          if (kind === null) { fail('unexpected local response status'); return; }
-          if (response.headers['content-encoding'] !== undefined) {
-            fail('encoded responses are not supported'); return;
-          }
-          const chunks: Buffer[] = [];
-          let bytes = 0;
-          response.on('data', (value: Buffer) => {
-            bytes += value.byteLength;
-            if (bytes > MAX_BODY) { fail('response body is too large'); return; }
-            chunks.push(value);
-          });
-          response.on('end', () => {
-            try {
-              if (!response.complete) { fail('local response was incomplete'); return; }
-              const body = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, bytes));
-              const parsed: unknown = JSON.parse(body);
-              const data: JsonValue = cloneJson(parsed, { maxBytes: MAX_BODY });
-              resolve({ kind, code: String(status), data });
-            } catch {
-              fail('invalid or missing JSON response');
-            }
-          });
-        });
-        requests.add(req);
-        req.once('close', () => requests.delete(req));
-        req.once('error', () => reject(fixtureError(context.signal.aborted
-          ? 'operation cancelled' : 'local request failed')));
-        req.once('timeout', () => req.destroy(fixtureError('local request timed out')));
-        req.end(plan.payload);
-      });
+      const outcome = await sendLoopbackRequest(port, plan, requests, signal, context.signal, nonce);
       if (!entry.claimed) throw fixtureError('request correlation did not resolve');
       await abortable(observed, signal);
       return outcome;

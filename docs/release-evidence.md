@@ -864,3 +864,13 @@ receipts and seals stayed identical under observation on and off. The child
 client is intentionally test-only rather than the shipped isolated worker.
 The shipped adapter still owns its listener inside that worker. This experiment
 does not change CLI behavior or grant ingress coverage.
+
+## Development change: reuse the shipped loopback sender
+
+The package's owned HTTP listener and the independently owned listener
+acceptance harness now use the same internal request preparation, bounded
+loopback transport and response validation. No public package export or CLI
+option changes. The test keeps the controller-owned listener's two-operation
+observation outside the client process. The shipped CLI does not yet allocate
+those listeners outside the worker, so the real CLI still reports loopback
+ingress incomplete.
