@@ -800,3 +800,22 @@ idle endpoints exposed zero server, socket, or timeout resources of the
 tracked types. A single loopback diagnostic with 300 warmups and 300 measured
 cycles finished below its post-GC heap baseline, while its sampled RSS still
 increased. This does not close the memory gate.
+
+Private CI [#29](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47359141654)
+verified the same exact development archive in all nine jobs, at source
+`37b9f4b6885f879b568bc7547c81365d30da9507`.
+
+## Development check: scoped SQLite journal consistency
+
+The package-owned two-write CLI control now checks sanitized attempted-row
+metadata against the independently read SQLite commit journal and exact attempt
+confirmation. The ordinary control passes; missing and duplicate copied row
+associations leave a bounded `OBSERVER_GAP` even though both writes settle and
+the independent journal confirms both commits. The regression checks that the
+public report contains no raw association field, temporary database paths or
+fixture sentinel. No schema or wire fields were added.
+
+This check compares metadata and observed commits. The journal does not observe
+which ticket was delivered or the attempt callback itself. The overall example
+remains inconclusive, and the check does not establish ingress or correlation
+coverage.

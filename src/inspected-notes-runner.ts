@@ -26,6 +26,28 @@ export function consumeNotesMarker(trial:Trial,scenario:string,control:string){
   return result.scenario===scenario && result.control===control && result.positive;
 }
 
+// The SQLite trigger records commits only. Use their confirmed order to check
+// copied attempt metadata; this does not independently observe ticket delivery.
+function matchesTwoWriteJournal(trial:Trial,after:JsonValue,ids:readonly string[]):boolean {
+  if(!equalJson(ids,['alpha','beta']) || !after || typeof after!=='object' || Array.isArray(after) ||
+     !('changes' in after) || !Array.isArray(after.changes) || after.changes.length!==2 || trial.events.length!==4 ||
+     !equalJson(trial.seals,[{sinkId:'notes',throughReceiverSequence:4}]))return false;
+  let seen=0;
+  for(const [i,row] of after.changes.entries()){
+    if(!Array.isArray(row) || row.length!==4 || typeof row[0]!=='string' || row[0]!==row[1])return false;
+    const ordinal=ids.indexOf(row[0]);
+    if(ordinal<0 || (seen & (1<<ordinal)))return false;
+    seen|=1<<ordinal;
+    const attempt=trial.events[2*i]!,commit=trial.events[2*i+1]!;
+    if(attempt.late || commit.late || attempt.op.id!==ids[ordinal] || commit.op.id!==ids[ordinal] ||
+       attempt.effect.stage!=='attempted' || commit.effect.stage!=='committed' ||
+       attempt.effect.receiverSequence!==2*i+1 || commit.effect.receiverSequence!==2*i+2 ||
+       attempt.effect.effectId!==commit.effect.effectId ||
+       !equalJson(attempt.effect.data,{id:row[0]}))return false;
+  }
+  return seen===3;
+}
+
 export function inspectedNotesRunner(entry:{path:string;entryDigest:string},seed:number,suite:IsolationSuite,
     identity:{verified:boolean;digest:string},open:unknown,markers:readonly string[]=[]):TrialRunner {
   const run:TrialRunner=async (request,signal)=>{
@@ -108,7 +130,13 @@ export function inspectedNotesRunner(entry:{path:string;entryDigest:string},seed
         }
         if(confirmed?.attempt===attempt&&after!==undefined&&confirmed.digest===digestJson(after)&&
            changes.length===request.operationIds.length&&equalJson(before,{attempt,records:rows,changes:[]})&&
-           equalJson(after,{attempt,records,changes})&&equalJson(trial.final?.sinkState.notes?.records,records))return trial;
+           equalJson(after,{attempt,records,changes})&&equalJson(trial.final?.sinkState.notes?.records,records)){
+          const healthy=sink.adapter.id==='sqlite-notes' && equalJson(scenario.operations.map(op=>op.id),['alpha','beta']) &&
+            suite.calibrations.some(c=>c.id===request.calibrationId && c.scenarioId===scenario.id &&
+            c.kind==='healthy' && c.surfaceIds.includes('effect:notes'));
+          if(!healthy || (confirmed.role==='calibration' && confirmed.definitionDigest===request.definitionDigest &&
+              matchesTwoWriteJournal(trial,after,request.operationIds)))return trial;
+        }
       }catch{/* A missing or inconsistent independent read cannot credit a successful trial. */}
       return {...trial,status:'inconclusive',findings:[...trial.findings,{code:'OBSERVER_GAP',sinkId:sink.id,violation:false}]};
     }catch{return emptyTrial('inconclusive','OBSERVER_GAP');}

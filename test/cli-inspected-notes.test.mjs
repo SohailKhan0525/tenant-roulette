@@ -42,3 +42,45 @@ test('CLI reconciles independent SQLite reads without granting calibration cover
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+test('confirmed notes journal checks both attempted keys in healthy controls',{skip:!sqlite},()=>{
+  const fixture=new URL('../fixtures/sqlite-notes/inspected.mjs',import.meta.url);
+  const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
+  const dir=mkdtempSync(join(tmpdir(),'notes-ordinals-'));
+  try{
+    const entry=join(dir,'suite.mjs');
+    writeFileSync(entry,`import make from ${JSON.stringify(fixture.href)};
+      export {inspectedNotes} from ${JSON.stringify(fixture.href)};
+      export default function suite(ctx){
+        const suite=make(ctx),s=suite.scenarios[0];
+        for(const mode of ['ordinary','missing','duplicate']){
+          suite.calibrations.push({id:mode,kind:'healthy',scenarioId:s.id,surfaceIds:['effect:notes'],
+            requiredFindingCodes:[],acceptableVerdicts:['no-violation-observed'],createFixture(context){
+              return s.createFixture({...context,observations:{...context.observations,recordEffect(ticket,r){
+                if(mode!=='ordinary' && r.stage==='attempted' && r.receiverBinding==='beta')
+                  r={...r,data:mode==='missing'?{omitted:'private-journal-sentinel'}:{id:'alpha'}};
+                context.observations.recordEffect(ticket,r);
+              }}});
+            }});
+        }
+        return suite;
+      }`);
+    const run=spawnSync(process.execPath,[cli,'check',entry,'--max-schedules','1','--json'],
+      {encoding:'utf8',timeout:120000,maxBuffer:1048576});
+    assert.ifError(run.error);
+    assert.equal(run.status,4,run.stderr);
+    const r=JSON.parse(run.stdout);
+    assert.deepEqual(r.details.calibration.map(c=>c.status),['passed','failed','failed']);
+    for(const c of r.details.calibration){
+      const t=r.details.trials.find(t=>c.trialIds.includes(t.id));
+      assert.deepEqual(c.actualCodes,c.caseId==='ordinary'?[]:['OBSERVER_GAP']);
+      assert.equal(t.operationsSettled,2);
+      assert.equal(t.receiptsObserved,4);
+      assert.equal(t.disposeStatus,'verified');
+    }
+    assert.equal(r.verdict,'inconclusive');
+    assert.ok(r.details.coverage.every(c=>c.authorityCoverage.every(a=>a.status==='incomplete')));
+    assert.ok(Buffer.byteLength(run.stdout)<65536);
+    assert.doesNotMatch(run.stdout,/private-journal-sentinel|notes-ordinals-|owned-notes-|notes\.db|author-A|tenant-A|"receiverBinding"/);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
