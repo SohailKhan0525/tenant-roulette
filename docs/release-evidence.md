@@ -251,3 +251,23 @@ still cannot recover earlier operations that were never transmitted.
 No new frame type, callback waits, or partial-operation transport was added.
 The updated development archive passed 86 Linux tests and exact offline consumer
 verification (SHA-256 `6e4ee4b343e5ec51d494828ef3becda36527f6a7950a0a84bbfe02875a5e57b3`).
+
+## Installed declaration and CLI verification
+
+The supported TypeScript consumer floor is **5.9.3** for the documented NodeNext
+and ES2022 setup. The [npm registry's latest compiler](https://registry.npmjs.org/typescript/latest)
+was 7.0.2 at this check. Linux x64, Node 24.22.3, independently installed 7.0.2
+with scripts disabled in a temporary directory. The same strict external consumer
+compiled using both 5.9.3 and 7.0.2, with no casts or workspace package import.
+It creates a typed controlled sink record and passes it through a world and
+a state snapshot. The test also exercises the fixture subpath through ESM and
+CommonJS dynamic import, checks 26 portable relative source maps, and invokes
+the installed npm command offline to confirm its version.
+
+Use `TENANT_ROULETTE_EXTRA_TSC=/absolute/path/to/pinned/typescript/bin/tsc`
+with `node scripts/consumer-check.mjs --tarball ./package.tgz --sha256 <digest>`
+to add the release reviewer's independently installed compiler. The default
+check always verifies 5.9.3. This evidence is for the development archive
+with SHA-256 `6e4ee4b343e5ec51d494828ef3becda36527f6a7950a0a84bbfe02875a5e57b3`;
+rerun against the exact final archive. The additional compiler is neither a
+package runtime dependency nor part of the distributable archive.

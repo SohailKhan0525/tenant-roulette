@@ -93,22 +93,25 @@ try {
 
   const spec = JSON.stringify(manifest.name);
   const http = JSON.stringify(`${manifest.name}/node-http`);
+  const fixtures = JSON.stringify(`${manifest.name}/fixtures`);
   const apiFunctions = ['defineIsolationSuite', 'runIsolationSuite', 'replayIsolationSuite', 'createFunctionFixture', 'TenantRouletteError'];
   const runtimeCheck = `
     assert.deepEqual(${JSON.stringify(apiFunctions)}.map(key => typeof api[key]), ${JSON.stringify(apiFunctions.map(() => 'function'))});
     assert.equal(typeof http.createLoopbackHttpFixture, 'function');
+    assert.equal(typeof fixtures.createControlledMemoryFixtureState, 'function');
+    assert.equal(typeof fixtures.createControlledHttpFixtureState, 'function');
   `;
   writeFileSync(join(temp, 'consumer.mjs'), `
     import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
     import * as api from ${spec};
     import * as http from ${http};
+    import * as fixtures from ${fixtures};
     ${runtimeCheck}
   `);
   writeFileSync(join(temp, 'consumer.cjs'), `
     const assert = require('node:assert/strict');
     (async () => {
-      const [api, http] = await Promise.all([import(${spec}), import(${http})]);
+      const [api, http, fixtures] = await Promise.all([import(${spec}), import(${http}), import(${fixtures})]);
       ${runtimeCheck}
     })().catch(error => { console.error(error); process.exitCode = 1; });
   `);
@@ -118,10 +121,24 @@ import {createHash} from 'node:crypto';
   // Resolve only the installed artifact's declarations. The type runtime dependency
   // for Node types is supplied explicitly, as it would be in a TypeScript consumer.
   writeFileSync(join(temp, 'consumer.mts'), `
-    import { type IsolationSuite, type IsolationReport, defineIsolationSuite, runIsolationSuite } from ${spec};
+    import { type IsolationSuite, type IsolationReport, type ControlledSinkState,
+      type StateSnapshot, type World, defineIsolationSuite, runIsolationSuite } from ${spec};
     import { createLoopbackHttpFixture, type LoopbackHttpFixtureOptions } from ${http};
     export const run = (suite: IsolationSuite): Promise<IsolationReport> => runIsolationSuite(defineIsolationSuite(suite));
     export const makeHttp = (options: LoopbackHttpFixtureOptions) => createLoopbackHttpFixture(options);
+    const state: ControlledSinkState = {
+      records: [{key: 'note-1', owner: {kind: 'actor', actorId: 'writer'}, data: {text: 'owned record'}}],
+      committedEffectIds: [],
+      pendingWork: 0
+    };
+    export const world: World = {
+      id: 'baseline', publicData: null, privateData: {writer: null}, initialSinkState: {notes: state}
+    };
+    export const snapshot: StateSnapshot = {
+      publicData: world.publicData, privateData: world.privateData, sinkState: world.initialSinkState,
+      receiptWatermarks: {notes: 0},
+      provenance: [{source: 'state-inspector', adapterId: 'example', surface: 'notes'}]
+    };
   `);
   writeFileSync(join(temp, 'consumer.cts'), `
     export async function load() {
@@ -130,9 +147,20 @@ import {createHash} from 'node:crypto';
       return { run: api.runIsolationSuite, makeHttp: http.createLoopbackHttpFixture };
     }
   `);
-  node([join(repo, 'node_modules/typescript/lib/tsc.js'), '--noEmit', '--strict', '--module',
-    'NodeNext', '--target', 'ES2022', '--types', 'node', '--typeRoots', join(repo, 'node_modules/@types'),
-    'consumer.mts', 'consumer.cts'], temp, env);
+  const compilers = [join(repo, 'node_modules/typescript/lib/tsc.js')];
+  // The release reviewer can supply an independently installed, pinned current
+  // compiler. Its dependencies remain outside the package and this consumer.
+  if (process.env.TENANT_ROULETTE_EXTRA_TSC) {
+    compilers.push(resolve(process.env.TENANT_ROULETTE_EXTRA_TSC));
+  }
+  const testedTypeScript = compilers.map(compiler => {
+    const version = node([compiler, '--version'], temp, env).trim();
+    assert.match(version, /^Version \d+\.\d+\.\d+$/u);
+    node([compiler, '--noEmit', '--strict', '--noUncheckedIndexedAccess', '--exactOptionalPropertyTypes',
+      '--module', 'NodeNext', '--target', 'ES2022', '--types', 'node',
+      '--typeRoots', join(repo, 'node_modules/@types'), 'consumer.mts', 'consumer.cts'], temp, env);
+    return version.slice('Version '.length);
+  });
 
   const schemas = Object.entries(manifest.exports).filter(([name]) => name.startsWith('./schemas/'));
   for (const name of ['witness', 'report', 'manifest', 'controlled-sink-state']) {
@@ -144,13 +172,29 @@ import {createHash} from 'node:crypto';
     const source = `import value from ${specifier} with { type: "json" }; if (!value || typeof value !== "object") process.exitCode = 1;`;
     node(['--input-type=module', '--eval', source], temp, env);
   }
+  const installDir = join(temp, 'node_modules');
+  const installed = join(installDir, manifest.name);
+  const maps = entries.filter(path => path.endsWith('.js.map'));
+  assert(maps.length > 0, 'No shipped JS source maps');
+  for (const path of maps) {
+    const map = JSON.parse(readFileSync(join(installed, path), 'utf8'));
+    assert.equal(map.version, 3);
+    assert.equal(map.file, path.split('/').at(-1).slice(0, -4));
+    assert.equal(map.sourceRoot, '');
+    assert(map.sources.every(source => /^\.\.\/src\/[\w-]+\.ts$/u.test(source)));
+    assert.equal(map.sources.length, map.sourcesContent.length);
+    assert(map.sourcesContent.every(source => typeof source === 'string' && source.length > 0));
+  }
+
   const bin = manifest.bin?.['tenant-roulette'];
   assert.equal(typeof bin, 'string', 'CLI bin entry missing.');
   assert(entries.includes(bin.replace(/^\.\//u, '')), 'CLI target not in tarball.');
   {
-    const installDir = join(temp, 'node_modules');
     const shim = join(installDir, '.bin', process.platform === 'win32' ? 'tenant-roulette.cmd' : 'tenant-roulette');
     assert(existsSync(shim), 'npm did not install the CLI command.');
+    assert.match(readFileSync(join(installed, bin), 'utf8'), /^#!\/usr\/bin\/env node\r?\n/u);
+    const version = npm(['exec', '--offline', '--', 'tenant-roulette', '--version'], temp).trim();
+    assert.equal(version, manifest.version, 'Installed npm bin reported another version');
     const help = node([join(installDir, manifest.name, bin), '--help'], temp, env);
     assert.match(help, /tenant-roulette/i, 'CLI help must identify the tool.');
     const fixture = join(installDir, manifest.name, 'examples', 'local-suite.mjs');
@@ -168,7 +212,9 @@ import {createHash} from 'node:crypto';
     gate: 'packed-consumer', package: `${pack.name}@${pack.version}`, integrity: pack.integrity,
     sha256, exactArtifact: Boolean(exact), node: process.version, platform: process.platform, arch: process.arch, packedFiles: entries.length,
     checks: {offlineInstall: true, esm: true, commonJsDynamicImport: true, projectCompilerTypes: true,
-      schemaExports: schemas.length, cliHelp: true, installedExample: true},
+      testedTypeScript, controlledSinkStateTypes: true, fixtureExports: true,
+      schemaExports: schemas.length, relativeSourceMaps: maps.length, cliBinVersion: true,
+      cliHelp: true, installedExample: true},
   }));
 } finally {
   rmSync(temp, {recursive: true, force: true, maxRetries: 4, retryDelay: 150});
