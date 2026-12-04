@@ -44,15 +44,19 @@ test('observation controls preserve ordinary own-record results and independent 
     for(const world of [scenario.worlds.baseline,scenario.worlds.variant]){
       const signal=AbortSignal.timeout(5000);
       async function exercise(create){
-        const fixture=await create({world,signal,observations:{recordEffect(){},recordUnattributed(){}}});
+        const ingress=[],deliveries=[];
+        let phase='invoke';
+        const fixture=await create({world,signal,observations:{
+          recordEffect(_ticket,receipt){deliveries.push([phase,receipt]);},recordUnattributed(){}}});
         try{
           const initial=await fixture.readInitialState();
           const outcomes=[];
           for(const op of scenario.operations){
             outcomes.push(await fixture.invoke({...op,operationId:op.id},
-              {signal,ticket:{},checkpoint:async()=>{},recordIngress(){}}));
+              {signal,ticket:{},checkpoint:async()=>{},recordIngress(value){ingress.push(value);}}));
           }
-          return {initial,outcomes,drain:await fixture.drain(signal)};
+          phase='drain';
+          return {initial,outcomes,ingress,deliveries,drain:await fixture.drain(signal)};
         }finally{await fixture.dispose();}
       }
       const ordinary=await exercise(scenario.createFixture);
@@ -66,6 +70,24 @@ test('observation controls preserve ordinary own-record results and independent 
           expected[index].data=world===scenario.worlds.baseline?'control-A':'control-B';
         }
         assert.deepEqual(observed.outcomes,expected);
+        assert.deepEqual(observed.ingress,ordinary.ingress);
+        if(control.kind==='late-effect'||control.kind==='wrong-authority'){
+          assert.equal(observed.deliveries.length,4);
+          observed.deliveries.forEach(([phase,receipt],i)=>{
+            const [originalPhase,original]=ordinary.deliveries[i];
+            assert.equal(originalPhase,'invoke');
+            const expected=structuredClone(original);
+            if(control.kind==='late-effect'){
+              assert.equal(phase,'drain');
+              expected.action='calibrationLabel';
+            }else{
+              assert.equal(phase,'invoke');
+              if(original.receiverBinding==='alpha')
+                expected.authority.principal=scenario.actors.find(actor=>actor.id==='beta').principal;
+            }
+            assert.deepEqual(JSON.parse(JSON.stringify(receipt)),JSON.parse(JSON.stringify(expected)));
+          });
+        }
         assert.deepEqual(observed.initial,ordinary.initial);
         assert.deepEqual(observed.drain,ordinary.drain);
       }

@@ -82,6 +82,30 @@ export default function calibrationSuite(){
         requiredFindingCodes:['FORBIDDEN_EFFECT'],createFixture:receiptControl(scenario,forward=>(ticket,receipt)=>{
           forward(ticket,{...receipt,action:'calibrationLabel'});
         })},
+      // This exercises the receiver authority comparison. Ingress stays genuine.
+      {id:scenario.id+'-receiver-authority',scenarioId:scenario.id,kind:'wrong-authority',
+        surfaceIds:['effect:store'],acceptableVerdicts:['violation'],
+        requiredFindingCodes:['EFFECT_AUTHORITY_MISMATCH'],createFixture:receiptControl(scenario,forward=>{
+          const alternate=scenario.actors.find(actor=>actor.id==='beta').principal;
+          return (ticket,receipt)=>forward(ticket,receipt.receiverBinding==='alpha'?
+            {...receipt,authority:{...receipt.authority,principal:{...alternate}}}:receipt);
+        })},
+      {id:scenario.id+'-delayed-observations',scenarioId:scenario.id,kind:'late-effect',
+        surfaceIds:['effect:store'],acceptableVerdicts:['violation'],
+        requiredFindingCodes:['LATE_EFFECT','FORBIDDEN_EFFECT'],async createFixture(context){
+          // This plan emits two receipts per write. Preserve order and release copies
+          // at drain entry, after both invocations settle. Never enqueue business work.
+          const copies=[];
+          const fixture=await scenario.createFixture({...context,observations:{...context.observations,
+            recordEffect(ticket,receipt){
+              if(copies.length>=4)throw Error('Unexpected calibration receipt count');
+              copies.push([ticket,{...structuredClone(receipt),action:'calibrationLabel'}]);
+            }}});
+          return {...fixture,drain(signal){
+            for(const [ticket,receipt] of copies.splice(0))context.observations.recordEffect(ticket,receipt);
+            return fixture.drain(signal);
+          }};
+        }},
       {id:scenario.id+'-projection',scenarioId:scenario.id,kind:'foreign-data',
         surfaceIds:['response:'+scenario.worlds.protectedActorId],acceptableVerdicts:['violation'],
         requiredFindingCodes:['PRIVATE_DATA_INFLUENCE'],async createFixture(context){

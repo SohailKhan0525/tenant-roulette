@@ -384,3 +384,24 @@ zero invalid trials. The overall verdict remained inconclusive. Correlation
 and each direction's protected response reached coverage in the example;
 authority, receiver timing and the unprotected response within each direction
 did not. Those remain open rather than being inferred from adjacent controls.
+
+## Synthetic receiver calibration
+
+[Run #13](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47329073289)
+verified the preceding 24-control development archive in nine clean installs.
+The next revision adds two synthetic receiver controls per scenario. One
+alters only an observed receiver-authority label. The other delivers copies of
+already issued observations during drain, after ordinary invocations settle.
+Neither changes the request credential, the application's own-record writes,
+or the final state. The equivalence test compares outcomes, ingress, initial
+readback, final records and drain behavior in both worlds.
+
+On Linux, all 32 controls matched expectations. The CLI recorded 4/4 planned
+schedules, 52 trials, 104 operations and 172 attributed receipts. The receiver,
+correlation and protected projection rows were complete in the four example
+scenarios. The ingress and opposite-response rows remain incomplete. Changing
+an ingress observation alone did not satisfy the currently required
+receiver-authority code; changing a projection outside the protected view
+did not produce paired evidence. These negative results are not counted as
+calibration. The overall report remains inconclusive, with zero subject
+violations.
