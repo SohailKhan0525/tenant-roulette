@@ -18,23 +18,30 @@ test('CLI runs sequential subjects and both healthy listener rendezvous',()=>{
   assert.equal(run.status,4);
   const r=JSON.parse(run.stdout);
   assert.equal(r.verdict,'inconclusive');
-  assert.equal(r.summary.trials,12);
-  assert.equal(r.summary.observedOperations,24);
-  assert.equal(r.summary.incompleteTrials,4);
+  assert.equal(r.summary.trials,19);
+  assert.equal(r.summary.observedOperations,45);
+  assert.equal(r.summary.incompleteTrials,7);
   const gaps=r.details.calibration.filter(c=>c.kind==='missing-ticket'||c.kind==='ticket-swap');
-  assert.equal(gaps.length,4);
-  assert.ok(gaps.every(c=>c.status==='passed' && c.actualVerdict==='inconclusive' && c.actualCodes.includes(c.kind==='missing-ticket'?'UNATTRIBUTED_EFFECT':'RECEIVER_BINDING_MISMATCH')));
+  assert.equal(gaps.length,7);
+  assert.ok(gaps.every(c=>c.status===(c.caseId==='http-paired-duplicate-label'?'failed':'passed') && c.actualVerdict==='inconclusive' && c.actualCodes.includes(c.kind==='missing-ticket'?'UNATTRIBUTED_EFFECT':'RECEIVER_BINDING_MISMATCH')));
   for(const t of r.details.trials){
     if(gaps.some(c=>c.trialIds.includes(t.id))){
       assert.equal(t.listenerObservation,undefined);
-      assert.equal(t.operationsSettled,2);
+      assert.equal(t.operationsSettled,t.scenarioId==='http-paired'?3:2);
       assert.equal(t.verdict,'inconclusive');
       continue;
     }
-    assert.equal(t.listenerObservation,t.role==='control'?'two-overlapping-own-writes':'two-own-writes');
+    assert.equal(t.listenerObservation,t.scenarioId==='http-paired'?undefined:t.role==='control'?'two-overlapping-own-writes':'two-own-writes');
     assert.equal(t.verdict,'no-violation-observed');
     assert.equal(t.disposeStatus,'verified');
     assert.equal(t.drainStatus,'verified');
+  }
+  const matched=r.details.trials.filter(t=>t.scenarioId==='http-paired' && t.role!=='control');
+  assert.equal(matched.length,3);
+  for(const t of matched){
+    assert.deepEqual(t.decisionTape,matched[0].decisionTape);
+    assert.equal(t.operationsSettled,3);
+    assert.equal(t.receiptsObserved,6);
   }
   validateIsolationReport(r);
   const sample=r.details.trials[0];
@@ -183,16 +190,16 @@ test('missing copied associations require the exact terminal attempt and intact 
         expectedSetup:describeSetup(scenario,world),expectedAdapter:scenario.sinks[0].adapter,
         limits:resolveLimits({lateObservationMs:0}),schedule:{strategy:'seeded',seed:3}},signal);
       trials.push(t);
-      assert.equal(await a.matchesNegativeCopies(t),true);
+      assert.equal(await a.compareNegativeCopies(t),'missing');
       assert.equal(confirmedDrainRead(t),undefined);
       assert.equal(takeListenerObservation(t),undefined);
     }
     const [a]=allocations,[own,other]=trials;
-    assert.equal(await a.matchesNegativeCopies(other),false);
-    assert.equal(await a.matchesNegativeCopies({...own}),false);
+    assert.equal(await a.compareNegativeCopies(other),false);
+    assert.equal(await a.compareNegativeCopies({...own}),false);
     const [first]=own.events;
     own.events=[first,first];
-    assert.equal(await a.matchesNegativeCopies(own),false);
+    assert.equal(await a.compareNegativeCopies(own),false);
   }finally{await Promise.all(allocations.map(a=>a.close()));}
 });
 
@@ -206,5 +213,29 @@ test('exchange requires both receiver pairs and changes only the copied binding'
   for(const copies of [pairs,[exchange[0]], [exchange[0],exchange[0]],
     [exchange[0],pairs[1]], [exchange[0],[exchange[1][0],exchange[1][0]]]]){
     assert.equal(balancedLabels(pairs,copies),false);
+  }
+});
+
+test('same principal, separate declared slots distinguish copied labels after both real writes',async()=>{
+  const entry=await verifyEntry(ownedEntry),identity=await verifyOwnedSource();
+  const ids=['first-save','second-save','beta'];
+  for(const [suffix,shape] of [['missing-ticket','missing'],['label-exchange','exchange'],['duplicate-label','duplicate']]){
+    const calibrationId='http-paired-'+suffix;
+    const {scenario,definitionDigest}=describeTrial(suite(),'http-paired',ids,calibrationId);
+    const world=scenario.worlds.baseline,signal=AbortSignal.timeout(15000);
+    const a=await allocateWrites(scenario,world,signal,true,shape!=='missing',shape==='duplicate');
+    try{
+      const runner=makeIsolatedTrialRunner(entry.path,3,identity.digest,a.inspect,
+        {id:a.grant.attempt,entryDigest:entry.entryDigest,ownedWrite:a.grant});
+      const t=await runner({scenarioId:scenario.id,operationIds:ids,calibrationId,world:'baseline',definitionDigest,
+        expectedSetup:describeSetup(scenario,world),expectedAdapter:scenario.sinks[0].adapter,
+        limits:resolveLimits({lateObservationMs:0}),schedule:{strategy:'seeded',seed:3}},signal);
+      assert.equal(t.settled,3);
+      assert.deepEqual(t.ingress.get(ids[0]),t.ingress.get(ids[1]));
+      assert.equal(await a.compareNegativeCopies(t),shape);
+      assert.equal(await a.compareNegativeCopies({...t}),false);
+      assert.equal(t.final.sinkState.store.committedEffectIds.length,3);
+      assert.deepEqual(t.final.sinkState.store.records.map(r=>[r.owner.actorId,r.data]),[['alpha','fixed'],['beta','fixed']]);
+    }finally{await a.close();}
   }
 });

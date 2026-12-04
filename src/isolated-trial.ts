@@ -237,7 +237,7 @@ export function makeIsolatedTrialRunner(suiteFile:string,seed:number,sourceDiges
       const encoded=JSON.stringify(payload);
       if(Buffer.byteLength(encoded)>requestCap) return emptyTrial('inconclusive','LIMIT_REACHED');
       return await supervise(encoded,request,signal,payload.attempt,inspection,
-        !!allocation?.ownedWrite && [request.scenarioId+'-missing-ticket',request.scenarioId+'-label-exchange'].includes(request.calibrationId??''));
+        !!allocation?.ownedWrite && [request.scenarioId+'-missing-ticket',request.scenarioId+'-label-exchange',request.scenarioId+'-duplicate-label'].includes(request.calibrationId??''));
     } catch {return emptyTrial('error','FIXTURE_ERROR');}
   };
 }

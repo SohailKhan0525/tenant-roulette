@@ -13,7 +13,7 @@ const pins=[
   ['examples/build-lock.yaml',910,'dee927fecad6faa9b3ff77da6f211f866671e52f58b21f836e155c8ac0514006'],
   ['examples/local-suite.mjs',2685,'1b22102455a610eb8b3100b76d38bfee5d0b9ca44058fe91f5ed605b21cadad0'],
   ['examples/calibration-suite.mjs',7991,'d1330b7548c78a0f5a3462203d12e79d68e4da1dfa29141459a494e02a7550c1'],
-  ['examples/controller-loopback.mjs',1077,'9047b40afc6bb771bfefe361e0858a5049da1da6fa7feda95c93d0cadde6343d'],
+  ['examples/controller-loopback.mjs',2068,'d27aab78b11527a32d4719395a99b5cc65da9c96bb8dfc3701cc7dd5290e138f'],
 ] as const;
 
 export async function verifyOwnedSource(){

@@ -89,9 +89,9 @@ async function run():Promise<Record<string,unknown>>{
     let selected=manifest.scenario;
     if(input.ownedWrite){
       const g=input.ownedWrite;
-      if(current.path!==ownedEntry || input.attempt!==g.attempt || !Array.isArray(g.ports) || g.ports.length!==2 ||
-         g.ports[0]===g.ports[1] || !g.ports.every(p=>Number.isInteger(p)&&p>0&&p<=65535))return {kind:'mismatch'};
-      selected={...selected,createFixture:workerFixture(g,selected.sinks[0]!.adapter,request.calibrationId===selected.id+'-missing-ticket')};
+      if(current.path!==ownedEntry || input.attempt!==g.attempt || !Array.isArray(g.ports) || g.ports.length!==(selected.id==='http-paired'?3:2) ||
+         new Set(g.ports).size!==g.ports.length || !g.ports.every(p=>Number.isInteger(p)&&p>0&&p<=65535))return {kind:'mismatch'};
+      selected={...selected,createFixture:workerFixture(g,selected.sinks[0]!.adapter,request.calibrationId===selected.id+'-missing-ticket',selected.id==='http-paired')};
     }
     const result=await runTrial(selected,manifest.scenario.worlds[request.world],limits,abort.signal,
       request.schedule,request.expectedAdapter,request.expectedDigests,

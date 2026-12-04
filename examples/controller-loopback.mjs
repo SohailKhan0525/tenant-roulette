@@ -4,7 +4,18 @@ import calibrationSuite from './calibration-suite.mjs';
 export default function controllerLoopback(){
   const suite=calibrationSuite();
   const scenarios=suite.scenarios.filter(s=>s.id==='http-first'||s.id==='http-second');
-  return {...suite,id:'controller-loopback',scenarios,
+  const base=scenarios[0];
+  const saves=['first-save','second-save'].map(id=>({...base.operations[0],id,bindingKey:id}));
+  const operations=[...saves,{...base.operations[1],requires:saves.map(op=>op.id)}];
+  // Only the canonical supervisor provisions the operation-specific listener slots.
+  const paired={...base,id:'http-paired',operations,
+    responseProjections:operations.map(op=>({operationId:op.id,dataPointers:['']})),
+    createFixture(){throw Error('Owned supervisor allocation required');}};
+  const controls=['healthy','missing-ticket','label-exchange','duplicate-label'].map((suffix,i)=>({
+    id:paired.id+'-'+suffix,scenarioId:paired.id,kind:['healthy','missing-ticket','ticket-swap','ticket-swap'][i],
+    surfaceIds:['correlation:loopback'],acceptableVerdicts:[i?'inconclusive':'no-violation-observed'],
+    requiredFindingCodes:i?[i===1?'UNATTRIBUTED_EFFECT':'RECEIVER_BINDING_MISMATCH']:[],createFixture:paired.createFixture}));
+  return {...suite,id:'controller-loopback',scenarios:[...scenarios,paired],
     calibrations:scenarios.flatMap(s=>[
       ...suite.calibrations.filter(c=>c.scenarioId===s.id && ['healthy','missing-ticket'].includes(c.kind)),
       {id:s.id+'-label-exchange',scenarioId:s.id,kind:'ticket-swap',surfaceIds:['correlation:loopback'],
@@ -13,6 +24,6 @@ export default function controllerLoopback(){
           recordEffect(ticket,receipt){ctx.observations.recordEffect(ticket,{...receipt,
             receiverBinding:receipt.receiverBinding==='alpha'?'beta':'alpha'});}
         }});}}
-    ]),
+    ]).concat(controls),
     sourceFiles:[...suite.sourceFiles,'examples/controller-loopback.mjs']};
 }

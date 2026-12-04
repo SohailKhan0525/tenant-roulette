@@ -989,3 +989,24 @@ retained overlap confirmation, and both omission and both exchange controls
 stayed inconclusive with the expected diagnosis. The bounded example still
 does not establish independent same-actor correlation or general ingress
 coverage. All fixture data are synthetic.
+
+Private hosted CI [run 47378460688](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47378460688)
+passed all nine jobs on source `7e5779bb25d6ba78140ed3a30b4c696b814bab12`,
+with development archive SHA-256
+`85f0c80b10df6d89d19c0f675404eae2fb8b25a97c9436fac802847234ac0724`.
+
+## Development check: same-actor operation association
+
+The installed canonical CLI includes a dedicated three-operation profile.
+Two ordinary writes use the same actor, input, route and owned row; the
+independent listener slots, not actor labels or worker claims, identify the
+operations. Both requests remain open before either control write starts.
+The second actor retains its own dependent ordinary write.
+
+The supervisor distinguished missing, exchanged and duplicated diagnostic
+copies. The deliberate duplicate did not pass the balance control, even
+though its diagnostic code matched. The installed example completed 19
+trials, settled 45 operations and accepted 62 observer receipts. This is
+limited to the three fixed slots. Recovery after interruption and wider
+ingress and correlation coverage remain unverified; the overall installed
+report remained inconclusive.

@@ -253,20 +253,20 @@ try {
     assert.equal(ownedReport.verdict,'inconclusive');
     assert.equal(ownedReport.details.identity.sourceCoverage,'declared-files-and-lockfile');
     assert.ok(ownedReport.details.coverage.every(c=>c.authorityCoverage.every(s=>s.status==='incomplete')));
-    assert.deepEqual(ownedReport.details.calibration.map(c=>[c.kind,c.status]),[['healthy','passed'],['missing-ticket','passed'],['ticket-swap','passed'],['healthy','passed'],['missing-ticket','passed'],['ticket-swap','passed']]);
+    assert.deepEqual(ownedReport.details.calibration.map(c=>[c.kind,c.status]),[['healthy','passed'],['missing-ticket','passed'],['ticket-swap','passed'],['healthy','passed'],['missing-ticket','passed'],['ticket-swap','passed'],['healthy','passed'],['missing-ticket','passed'],['ticket-swap','passed'],['ticket-swap','failed']]);
     assert.equal(ownedReport.details.trials.filter(t=>t.listenerObservation==='two-own-writes').length,6);
     assert.equal(ownedReport.details.trials.filter(t=>t.listenerObservation==='two-overlapping-own-writes').length,2);
-    assert.equal(ownedReport.summary.trials,12);
-    assert.equal(ownedReport.summary.observedOperations,24);
+    assert.equal(ownedReport.summary.trials,19);
+    assert.equal(ownedReport.summary.observedOperations,45);
     const affected=ownedReport.details.calibration.filter(c=>c.kind==='missing-ticket'||c.kind==='ticket-swap').map(c=>{
       assert.equal(c.actualVerdict,'inconclusive');
       assert.ok(c.actualCodes.includes(c.kind==='missing-ticket'?'UNATTRIBUTED_EFFECT':'RECEIVER_BINDING_MISMATCH'));
       return ownedReport.details.trials.find(t=>t.id===c.trialIds[0]);
     });
     assert.ok(affected.every(t=>t.verdict==='inconclusive' && !Object.hasOwn(t,'listenerObservation') &&
-      t.operationsSettled===2 && t.disposeStatus==='verified' && t.drainStatus==='failed'));
-    assert.equal(ownedReport.summary.observedReceipts,32+affected.reduce((n,t)=>n+t.receiptsObserved,0));
-    assert.equal(ownedReport.summary.incompleteTrials,4);
+      t.operationsSettled===(t.scenarioId==='http-paired'?3:2) && t.disposeStatus==='verified' && t.drainStatus==='failed'));
+    assert.equal(ownedReport.summary.observedReceipts,56+affected.reduce((n,t)=>n+t.receiptsObserved,0));
+    assert.equal(ownedReport.summary.incompleteTrials,7);
     assert.ok(ownedReport.details.trials.filter(t=>!affected.includes(t)).every(t=>t.drainStatus==='verified' && t.disposeStatus==='verified'));
     assert.ok(Buffer.byteLength(owned.stdout)<32768);
     assert.doesNotMatch(owned.stdout,/Synthetic [AB]|x-owned-attempt|127\.0\.0\.1|\/own-record|"(?:authorization|ports|ticket|receiverBinding)"/i);
