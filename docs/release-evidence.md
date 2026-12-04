@@ -1,10 +1,10 @@
 # tenant-roulette: development verification
 
-**Development only; not 1.0 or release ready.** Version 0.0.0-dev.2. The current Linux smoke archive has SHA-256 `6e1986f2884bb468c2c5861e347d5606add19f0d09dd81dac15daee95422b2b9`.
+**Development only; not 1.0 or release ready.** Version 0.0.0-dev.2. The current Linux smoke archive has SHA-256 `f36e5e7c8bd336fcace7919b583089e2612721702b662e6e9b384df6edc130b7`.
 
 | Requirement | State | Evidence |
 |---|---|---|
-| Current Linux tests | passed | 70/70 on Node 22.23.5, 24.22.3, and 26.14.0 x64. |
+| Current Linux tests | passed | 74/74 on Node 22.23.5, 24.22.3, and 26.14.0 x64. |
 | Current Windows/macOS and exact 1.0 matrix | pending | The nine-job run below verified an older development build only. |
 | Packed consumer | passed on Linux | Exact digest matched; 86 files; offline install with scripts off; ESM, CJS dynamic import, types, schemas, CLI and installed example checked. |
 | Fresh supervised process per trial | passed on Linux | Fresh state, source mismatch, watchdog and cancellation tested. |
@@ -60,3 +60,9 @@ Reproduce with `pnpm build && node bench/receiver-comparison.mjs`. [Raw data and
 | http | collect | 10.892 | 16.146 | 0.028 |
 
 A separate test verifies 100 owned loopback sockets close and their state disposal runs only once per fixture. This does not prove absence of heap growth, verify all OS process trees, or finish release verification.
+
+## Checkpoint cleanup and pack reproducibility
+
+A separate Codex Cloud run found that a pending filesystem read could keep the trial worker alive when the supervisor withheld its last acknowledgment. The worker now uses a closable pipe reader. Local regression coverage includes accepted, absent, incorrect and closed-pipe acknowledgments, and signal cancellation on Linux. The POSIX signal case is intentionally skipped on Windows; it does not establish Windows cancellation or process-tree behavior.
+
+With a normal `0022` umask, the current exact development archive installed and passed the local consumer checks. Codex Cloud's checkout under `0077` created regular files with mode `0600`, changing the archive digest without changing source bytes. On the earlier development build, packing a private staging copy with normalized regular file permissions reproduced the expected digest. Cross-platform verification of the current archive and an eventual exact 1.0 are still pending.

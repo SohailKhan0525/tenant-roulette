@@ -153,7 +153,9 @@ test('direct findings from a completed schedule survive a stalled drain',async t
   assert.ok(reviewed.findings.some(x=>x.code==='DRAIN_INCOMPLETE'&&!x.violation));
 });
 
-test('the owned worker waits for each accepted checkpoint before resuming lifecycle', {timeout:5_000},async t=>{
+for(const finalAck of ['accepted','withheld','wrong byte','closed pipe','cancelled']) {
+test(`the owned worker disposes and exits with the final acknowledgment: ${finalAck}`,
+  {timeout:5_000,skip:finalAck==='cancelled'&&process.platform==='win32'},async t=>{
   const {spawn}=await import('node:child_process');
   const {once}=await import('node:events');
   const {createInterface}=await import('node:readline');
@@ -207,7 +209,10 @@ test('the owned worker waits for each accepted checkpoint before resuming lifecy
     assert.equal(existsSync(drained),true);
     await delay(75);
     assert.equal(existsSync(disposed),false);
-    pipe.write(Buffer.from([second.seq]));
+    if(finalAck==='accepted') pipe.write(Buffer.from([second.seq]));
+    if(finalAck==='wrong byte') pipe.write(Buffer.from([0]));
+    if(finalAck==='closed pipe') pipe.end();
+    if(finalAck==='cancelled') child.kill('SIGTERM');
     assert.equal((await next()).kind,'trial');
     assert.deepEqual(await close,[0,null]);
     assert.equal(existsSync(disposed),true);
@@ -217,3 +222,4 @@ test('the owned worker waits for each accepted checkpoint before resuming lifecy
     t.signal.removeEventListener('abort',abort);
   }
 });
+}

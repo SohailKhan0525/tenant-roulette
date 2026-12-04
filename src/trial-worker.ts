@@ -1,5 +1,6 @@
 // Internal worker entry point for one explicitly selected, trusted defensive test fixture.
-import {createWriteStream,read} from 'node:fs';
+import {createWriteStream} from 'node:fs';
+import {Socket} from 'node:net';
 import {pathToFileURL} from 'node:url';
 import {flushWorkerLogs} from './flush-worker-logs.js';
 import {identifySources} from './identity.js';
@@ -14,14 +15,18 @@ const abort=new AbortController();
 process.once('SIGTERM',()=>abort.abort());
 process.once('SIGINT',()=>abort.abort());
 const channel=createWriteStream('',{fd:3,autoClose:true});
-const awaitAcknowledgment=(expected:number)=>new Promise<void>((resolve,reject)=>{
-  const byte=Buffer.alloc(1);
-  read(4,byte,0,1,null,(error,count)=>{
-    if(error) reject(error);
-    else if(count!==1||byte[0]!==expected) reject(new Error('Invalid checkpoint acknowledgment'));
-    else resolve();
-  });
-});
+// Use event-loop pipe reads so an unanswered checkpoint cannot block worker exit.
+const acknowledgments=new Socket({fd:4,readable:true,writable:false});
+async function* acknowledgmentBytes(){
+  for await(const chunk of acknowledgments) {
+    for(const byte of chunk as Buffer) yield byte;
+  }
+}
+const bytes=acknowledgmentBytes();
+async function awaitAcknowledgment(expected:number){
+  const next=await bytes.next();
+  if(next.done||next.value!==expected) throw new Error('Invalid checkpoint acknowledgment');
+}
 channel.once('error',()=>process.exit(1));
 channel.once('close',()=>process.exit(0));
 const portable=(trial:Trial)=>({...trial,responses:[...trial.responses],ingress:[...trial.ingress]});
@@ -82,6 +87,7 @@ async function run():Promise<Record<string,unknown>>{
 }
 
 void run().then(async body=>{
+  acknowledgments.destroy();
   await flushWorkerLogs();
   channel.end(encode(body),'utf8');
 }).catch(()=>process.exit(1));
