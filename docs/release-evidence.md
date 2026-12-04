@@ -289,3 +289,43 @@ envelope with a rejected optional payload gets a negative acknowledgment and
 does not replace retained evidence. Envelope and framing errors remain fatal.
 Concurrent invocations, calibration, and exits before transmission have no new
 recovery guarantee. The acknowledgment wait counts against the trial deadline.
+
+## Recovery build and repeatable packaging
+
+[Run #9](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47318374655)
+verified private commit `44164eba849afb1251343ed8607120ee39eff7bf` on all nine
+OS/Node combinations. Eighty-nine tests passed per Linux and macOS job, and 88
+per Windows job with the intended POSIX cancellation test skipped. The new
+settled-operation recovery test passed everywhere. All nine jobs installed the
+same 86-file development archive offline.
+
+The same tree was separately extracted into two clean Linux x64 directories
+(Node 24.22.3, pnpm 11.25.0, npm 11.19.1, umask 022), installed with
+`pnpm install --frozen-lockfile --ignore-scripts`, built with `pnpm build`,
+and packed with `npm pack --ignore-scripts --json`. The first offline
+dependency-install attempt did not have pnpm registry policy metadata, so the
+successful builds refreshed that metadata; installation scripts remained
+disabled. Both archives were 187175 bytes and compared byte-for-byte equal,
+with SHA-256 `25b8c94ce17137503af1892c70222ebc5d1c1e2a4f76bd2692bf3a0089b078b4`.
+[Per-file SHA-256 inventory](dev-pack-per-file-sha256.json) covers all 86
+unpacked files, including runtime JavaScript, declarations, schemas and package
+metadata. These are development artifacts, not evidence for a final 1.0 archive.
+
+## CLI deadline cleanup and measured small demo
+
+An owned synthetic test fixture records the controller and trial worker PIDs
+and two ephemeral listeners on `127.0.0.1`. The CLI deadline returned with
+`WORKER_DEADLINE` and exit 4. Both workers were gone and both exact ports
+could immediately be rebound. This check passed on Linux x64, Node 24.22.3
+in 3.73 seconds. It tests only the runner's owned controller/trial processes
+and their listeners. The separate POSIX signal test remains intentionally
+skipped on Windows; the enhanced deadline test still needs its own matrix.
+
+[Raw small-demo run](../bench/recorded-cli-small-linux-node24.json):
+`node bench/cli-demo.mjs` runs the shipped example through the real CLI with
+seed 1 and one schedule per direction. After two warmups, ten measured runs
+had a median of 1.527 seconds and p95 of 1.806 seconds on the recorded
+Linux/Node host. Every sample checked six trials, 12 operations, 24 receipts,
+two completed schedules, zero incomplete trials and the expected inconclusive
+calibration verdict. The negative control rejects omitted work. This measures
+the end-to-end CLI path, not application latency or nine-platform performance.

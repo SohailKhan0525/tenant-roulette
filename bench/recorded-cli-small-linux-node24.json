@@ -1,0 +1,182 @@
+{
+  "node": "v24.22.3",
+  "os": "linux",
+  "arch": "x64",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "seed": 1,
+  "variant": "one schedule per direction",
+  "includes": [
+    "CLI startup",
+    "suite imports",
+    "worker processes",
+    "late observation windows",
+    "JSON report"
+  ],
+  "warmups": 2,
+  "repetitions": 10,
+  "negativeControl": "zero work rejected",
+  "samples": [
+    {
+      "elapsedMs": 1481.4533819999997,
+      "exitCode": 4,
+      "verdict": "inconclusive",
+      "summary": {
+        "calibrationPassed": false,
+        "completedSchedules": 2,
+        "durationMs": 1299,
+        "incompleteTrials": 0,
+        "invalidTrials": 0,
+        "observedOperations": 12,
+        "observedReceipts": 24,
+        "plannedSchedules": 2,
+        "trials": 6
+      }
+    },
+    {
+      "elapsedMs": 1658.5274330000002,
+      "exitCode": 4,
+      "verdict": "inconclusive",
+      "summary": {
+        "calibrationPassed": false,
+        "completedSchedules": 2,
+        "durationMs": 1486,
+        "incompleteTrials": 0,
+        "invalidTrials": 0,
+        "observedOperations": 12,
+        "observedReceipts": 24,
+        "plannedSchedules": 2,
+        "trials": 6
+      }
+    },
+    {
+      "elapsedMs": 1806.2233880000003,
+      "exitCode": 4,
+      "verdict": "inconclusive",
+      "summary": {
+        "calibrationPassed": false,
+        "completedSchedules": 2,
+        "durationMs": 1585,
+        "incompleteTrials": 0,
+        "invalidTrials": 0,
+        "observedOperations": 12,
+        "observedReceipts": 24,
+        "plannedSchedules": 2,
+        "trials": 6
+      }
+    },
+    {
+      "elapsedMs": 1627.9544499999993,
+      "exitCode": 4,
+      "verdict": "inconclusive",
+      "summary": {
+        "calibrationPassed": false,
+        "completedSchedules": 2,
+        "durationMs": 1395,
+        "incompleteTrials": 0,
+        "invalidTrials": 0,
+        "observedOperations": 12,
+        "observedReceipts": 24,
+        "plannedSchedules": 2,
+        "trials": 6
+      }
+    },
+    {
+      "elapsedMs": 1732.942364999999,
+      "exitCode": 4,
+      "verdict": "inconclusive",
+      "summary": {
+        "calibrationPassed": false,
+        "completedSchedules": 2,
+        "durationMs": 1524,
+        "incompleteTrials": 0,
+        "invalidTrials": 0,
+        "observedOperations": 12,
+        "observedReceipts": 24,
+        "plannedSchedules": 2,
+        "trials": 6
+      }
+    },
+    {
+      "elapsedMs": 1534.3132020000012,
+      "exitCode": 4,
+      "verdict": "inconclusive",
+      "summary": {
+        "calibrationPassed": false,
+        "completedSchedules": 2,
+        "durationMs": 1342,
+        "incompleteTrials": 0,
+        "invalidTrials": 0,
+        "observedOperations": 12,
+        "observedReceipts": 24,
+        "plannedSchedules": 2,
+        "trials": 6
+      }
+    },
+    {
+      "elapsedMs": 1525.3091189999996,
+      "exitCode": 4,
+      "verdict": "inconclusive",
+      "summary": {
+        "calibrationPassed": false,
+        "completedSchedules": 2,
+        "durationMs": 1333,
+        "incompleteTrials": 0,
+        "invalidTrials": 0,
+        "observedOperations": 12,
+        "observedReceipts": 24,
+        "plannedSchedules": 2,
+        "trials": 6
+      }
+    },
+    {
+      "elapsedMs": 1502.2124320000003,
+      "exitCode": 4,
+      "verdict": "inconclusive",
+      "summary": {
+        "calibrationPassed": false,
+        "completedSchedules": 2,
+        "durationMs": 1324,
+        "incompleteTrials": 0,
+        "invalidTrials": 0,
+        "observedOperations": 12,
+        "observedReceipts": 24,
+        "plannedSchedules": 2,
+        "trials": 6
+      }
+    },
+    {
+      "elapsedMs": 1438.3309100000006,
+      "exitCode": 4,
+      "verdict": "inconclusive",
+      "summary": {
+        "calibrationPassed": false,
+        "completedSchedules": 2,
+        "durationMs": 1266,
+        "incompleteTrials": 0,
+        "invalidTrials": 0,
+        "observedOperations": 12,
+        "observedReceipts": 24,
+        "plannedSchedules": 2,
+        "trials": 6
+      }
+    },
+    {
+      "elapsedMs": 1526.5652579999987,
+      "exitCode": 4,
+      "verdict": "inconclusive",
+      "summary": {
+        "calibrationPassed": false,
+        "completedSchedules": 2,
+        "durationMs": 1340,
+        "incompleteTrials": 0,
+        "invalidTrials": 0,
+        "observedOperations": 12,
+        "observedReceipts": 24,
+        "plannedSchedules": 2,
+        "trials": 6
+      }
+    }
+  ],
+  "medianMs": 1526.5652579999987,
+  "p95Ms": 1806.2233880000003
+}

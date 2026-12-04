@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -94,25 +96,42 @@ test('real CLI fixture yields a validated machine report, safe artifact and expl
   assert.doesNotMatch(explained.stdout, /Tenant roulette/iu);
 });
 
-test('suite deadline lets the supervisor reap its own active trial process', t => {
+test('suite deadline releases the controller and active trial loopback listeners', async t => {
   const dir = temp(t);
-  const pidFile = join(dir, 'owned-trial-pid');
   const example = new URL('../fixtures/memory-suite.mjs', import.meta.url).href;
   const fixture = source(dir, `
     import {writeFileSync} from 'node:fs';
+    import {createServer} from 'node:net';
+    import {once} from 'node:events';
+    import {join} from 'node:path';
     import {fixtureSuite} from ${JSON.stringify(example)};
-    if (process.argv[1]?.endsWith('trial-worker.js')) {
-      writeFileSync(${JSON.stringify(pidFile)}, String(process.pid), {flag:'wx'});
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,15_000);
-    }
+    const role = process.argv[1]?.endsWith('trial-worker.js') ? 'trial' : 'controller';
+    const server = createServer();
+    server.listen({host:'127.0.0.1', port:0, exclusive:true});
+    await once(server,'listening');
+    writeFileSync(join(${JSON.stringify(dir)}, role), JSON.stringify({
+      pid:process.pid, parent:process.ppid, port:server.address().port,
+    }), {flag:'wx'});
+    if (role==='trial') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,15_000);
     export default fixtureSuite;
   `);
   const reply = run('check', fixture, '--json', '--max-schedules', '1',
     '--timeout-ms', '3500', '--trial-timeout-ms', '3500');
   assert.equal(reply.status, 4, reply.stderr + reply.stdout);
   assert.equal(JSON.parse(reply.stdout).code, 'WORKER_DEADLINE');
-  const pid = Number(readFileSync(pidFile, 'utf8'));
-  assert.ok(Number.isSafeInteger(pid) && pid > 0 && pid !== process.pid);
-  // Signal zero only checks the PID belonging to this test's own trial worker.
-  assert.throws(() => process.kill(pid, 0), {code: 'ESRCH'});
+  const [controller, trial] = ['controller','trial'].map(role =>
+    JSON.parse(readFileSync(join(dir, role), 'utf8')));
+  assert.equal(controller.parent, reply.pid);
+  assert.equal(trial.parent, controller.pid);
+  assert.notEqual(controller.pid, trial.pid);
+  assert.notEqual(controller.port, trial.port);
+  for (const {pid, port} of [controller, trial]) {
+    assert.ok(Number.isSafeInteger(pid) && pid > 0 && pid !== process.pid);
+    assert.throws(() => process.kill(pid, 0), {code:'ESRCH'});
+    assert.ok(Number.isSafeInteger(port) && port > 0 && port <= 65535);
+    const listener = createServer();
+    listener.listen({host:'127.0.0.1', port, exclusive:true});
+    await once(listener, 'listening');
+    await new Promise((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
+  }
 });
