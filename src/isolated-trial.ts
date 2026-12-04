@@ -255,7 +255,7 @@ export function makeIsolatedTrialRunner(suiteFile:string,seed:number,sourceDiges
       const encoded=JSON.stringify(payload);
       if(Buffer.byteLength(encoded)>requestCap) return emptyTrial('inconclusive','LIMIT_REACHED');
       return await supervise(encoded,request,signal,payload.attempt,inspection,
-        !!allocation?.ownedWrite && ['http-first-store-action',request.scenarioId+'-missing-ticket',request.scenarioId+'-label-exchange',request.scenarioId+'-duplicate-label'].includes(request.calibrationId??''));
+        !!allocation?.ownedWrite && ['http-first-store-late-pair','http-first-store-action',request.scenarioId+'-missing-ticket',request.scenarioId+'-label-exchange',request.scenarioId+'-duplicate-label'].includes(request.calibrationId??''));
     } catch {return emptyTrial('error','FIXTURE_ERROR');}
   };
 }
@@ -274,6 +274,10 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
     const limit=trialOutputCap(request.limits);
     let setup:{state:StateSnapshot;adapter:AdapterIdentity}|undefined;
     let checkpoint:Trial&{adapter?:AdapterIdentity}|undefined;
+    const latePair=copyControl && request.calibrationId==='http-first-store-late-pair';
+    const prefixDigest=(t:Trial & {adapter?:AdapterIdentity},events:Trial['events'])=>createHash('sha256').update(JSON.stringify(
+      [t.decisions,[...t.responses],[...t.ingress],events,t.adapter,t.initialState])).digest('hex');
+    let settledPrefix:string|undefined;
     let checkpointStage:TrialCheckpoint|undefined;
     let final:Record<string,unknown>|undefined;
     let sequence=0;
@@ -411,6 +415,9 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
              (frame.stage!=='before-drain'&&frame.stage!=='before-dispose')||
              checkpointStage==='before-dispose'||checkpointStage===frame.stage) return protocolError();
           const candidate=decodeCheckpoint(frame,request,setup);
+          if(latePair && frame.stage==='before-drain' && candidate.status==='inconclusive' &&
+              candidate.started===2 && candidate.settled===2 && candidate.events.length===2)
+            settledPrefix=prefixDigest(candidate,candidate.events);
           checkpoint=candidate;
           checkpointStage=frame.stage;
           acknowledge(sequence);
@@ -453,7 +460,9 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
         if(checkpoint?.status==='violation'&&completed.status!=='violation') return done(recover(emptyTrial('error','FIXTURE_ERROR')));
         try {
           if(copyControl && request.calibrationId && inspection && !invalidFrames && !aborting && !signal.aborted && setup &&
-              completed.status===(request.calibrationId==='http-first-store-action'?'violation':'inconclusive') && completed.dispose==='verified' &&
+              (!latePair || (settledPrefix!==undefined && completed.events.length===4 &&
+                prefixDigest(completed,completed.events.slice(0,2))===settledPrefix)) &&
+              completed.status===(latePair || request.calibrationId==='http-first-store-action'?'violation':'inconclusive') && completed.dispose==='verified' &&
               equalJson(completed.initialState,setup.state) && equalJson(completed.adapter,setup.adapter)){
             copyFinals.set(completed,{attempt,control:request.calibrationId});
             if(request.scenarioId==='http-paired' && request.calibrationId==='http-paired-missing-ticket'){

@@ -1160,3 +1160,17 @@ rows remain untouched. The two linked findings are observed by the
 installed-package test harness; a lone changed stage remains inconclusive
 and a late unchanged authorized copy remains nonviolating. This does not
 establish authenticated CLI pre-drain proof or change a coverage grade.
+
+## Development check: installed late-pair calibration
+
+The canonical CLI retains an attempt-bound digest of the accepted
+pre-drain checkpoint. Both ordinary operations must be settled there,
+with both allowed responses and only the first two receipts. The
+supervisor then reconciles the terminal pair against the independent
+listener's original late-pair slots and the sequence-four seal.
+The fixed diagnostic labels do not change either authorized write.
+
+The control rejects absent, partial, reversed and wrongly assigned pairs,
+and copies without late flags. This gives the fixed diagnostic control
+credit only. Store and ingress coverage remain incomplete, and the
+overall canonical report remains inconclusive.

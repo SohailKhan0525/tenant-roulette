@@ -19,14 +19,14 @@ test('CLI runs sequential subjects and both healthy listener rendezvous',()=>{
   assert.equal(run.status,4);
   const r=JSON.parse(run.stdout);
   assert.equal(r.verdict,'inconclusive');
-  assert.equal(r.summary.trials,32);
-  assert.equal(r.summary.observedOperations,77);
+  assert.equal(r.summary.trials,33);
+  assert.equal(r.summary.observedOperations,79);
   assert.equal(r.summary.incompleteTrials,7);
   const gaps=r.details.calibration.filter(c=>c.kind==='missing-ticket'||c.kind==='ticket-swap');
   assert.equal(gaps.length,7);
   assert.ok(gaps.every(c=>c.status===(c.caseId==='http-paired-duplicate-label'?'failed':'passed') && c.actualVerdict==='inconclusive' && c.actualCodes.includes(c.kind==='missing-ticket'?'UNATTRIBUTED_EFFECT':'RECEIVER_BINDING_MISMATCH')));
   for(const t of r.details.trials){
-    if(r.details.calibration.find(c=>c.caseId==='http-first-store-action').trialIds.includes(t.id)){
+    if(r.details.calibration.some(c=>['http-first-store-action','http-first-store-late-pair'].includes(c.caseId) && c.trialIds.includes(t.id))){
       assert.equal(t.verdict,'violation');
       assert.equal(t.receiptsObserved,4);
       assert.equal(t.listenerObservation,undefined);
@@ -432,4 +432,29 @@ test('settled own writes distinguish a copied authority discrepancy from the gen
     assert.deepEqual(classifyEvents(trial.events),[]);
     assert.equal(listener.qualify(trial).status,'no-violation-observed');
   }finally{await listener.close();}
+});
+
+test('terminal late pair needs the same allocated attempt and ordered post-settlement receipts',async()=>{
+  const entry=await verifyEntry(ownedEntry),source=await verifyOwnedSource();
+  const operationIds=['alpha','beta'],calibrationId='http-first-store-late-pair';
+  const {scenario,definitionDigest}=describeTrial(suite(),'http-first',operationIds,calibrationId);
+  const signal=AbortSignal.timeout(15000),world=scenario.worlds.baseline;
+  const a=await allocateWrites(scenario,world,signal);
+  try{
+    const runner=makeIsolatedTrialRunner(entry.path,3,source.digest,a.inspect,
+      {id:a.grant.attempt,entryDigest:entry.entryDigest,ownedWrite:a.grant});
+    const t=await runner({scenarioId:scenario.id,operationIds,world:'baseline',calibrationId,definitionDigest,
+      expectedSetup:describeSetup(scenario,world),expectedAdapter:scenario.sinks[0].adapter,
+      limits:resolveLimits({lateObservationMs:0}),schedule:{strategy:'sequential',seed:3}},signal);
+    assert.equal(await a.compareStoreAction(t,true),true);
+    assert.equal(await a.compareStoreAction({...t},true),false);
+    const events=t.events;
+    assert.deepEqual(events.map(e=>e.late),[false,false,true,true]);
+    for(const changed of [events.slice(0,2),events.slice(0,3),[...events.slice(0,2),events[3],events[2]],
+      events.map((e,i)=>i===3?{...e,op:scenario.operations[0]}:e),
+      events.map(e=>({...e,late:false}))]){
+      t.events=changed;
+      assert.equal(await a.compareStoreAction(t,true),false);
+    }
+  }finally{await a.close();}
 });

@@ -334,8 +334,9 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
     if(!witness) for(const control of suite.calibrations.filter(c=>c.scenarioId===s.id)){
       const first=trials.length;
       const overridden={...s,createFixture:control.createFixture};
+      const fixedLate=suite.id==='controller-loopback' && s.id==='http-first' && control.id==='http-first-store-late-pair';
       const a=admitUnit(control.kind==='foreign-data'?3:1,false)
-        ? await evaluate('control',false,0,{strategy:'seeded',seed},overridden,control.id):undefined;
+        ? await evaluate('control',false,0,{strategy:fixedLate && trialRunner && isOwnedWritesRunner(trialRunner)?'sequential':'seeded',seed},overridden,control.id):undefined;
       let codes=a?.findings.map(f=>f.code)??[];
       let result=a?.status??null;
       const observedResponses:string[]=[];
@@ -362,7 +363,7 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
       }
       const declaredResponses=control.kind==='foreign-data'
         ?control.surfaceIds.filter(surface=>surface.startsWith('response:')):[];
-      const needsListenerCheck=(suite.id==='controller-loopback' && s.id==='http-first' && control.id==='http-first-store-action') ||
+      const needsListenerCheck=fixedLate || (suite.id==='controller-loopback' && s.id==='http-first' && control.id==='http-first-store-action') ||
         ((control.kind==='missing-ticket' || control.kind==='ticket-swap') && trialRunner && isOwnedWritesRunner(trialRunner));
       const passed=!!((!needsListenerCheck || copyControlChecks.has(control.id)) && declaredResponses.every(surface=>observedResponses.includes(surface))&&
         markerGrades.get(control.id)!==false&&a?.adapter&&adapter&&equalJson(adapter,a.adapter)&&result&&

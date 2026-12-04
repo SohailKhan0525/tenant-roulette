@@ -59,6 +59,7 @@ export function workerFixture(grant:ListenerGrant,adapter:AdapterIdentity,omitCo
     let last:DrainReceipt|undefined;
     const invoked=new Set<string>();
     const delivery=new EventEmitter();
+    let deliverPair:(()=>void)|undefined;
     let delivered=0;
     return {adapter,readInitialState:()=>grant.initial,
       async invoke(inv,op){
@@ -77,7 +78,10 @@ export function workerFixture(grant:ListenerGrant,adapter:AdapterIdentity,omitCo
         if(first===3 && delivered===0)await once(delivery,'first',{signal:op.signal});
         if(first!==delivered+1||effects[1]!.receiverSequence!==first+1)throw Error('Unexpected receipt sequence');
         op.recordIngress(authority);
-        for(const effect of effects){
+        if(controlId==='http-first-store-late-pair' && i===1){
+          if(first!==3 || deliverPair)throw Error('Unexpected late pair');
+          deliverPair=()=>{for(const effect of effects)ctx.observations.recordEffect(op.ticket,{...effect,action:'calibrationLabel'});};
+        }else for(const effect of effects){
           const diagnostic=controlId==='http-first-store-action' && i===0 && effect.stage==='attempted';
           ctx.observations.recordEffect(omitCopiedTicket && i===0?undefined:op.ticket,
             diagnostic?{...effect,action:'calibrationLabel'}:effect);
@@ -92,7 +96,9 @@ export function workerFixture(grant:ListenerGrant,adapter:AdapterIdentity,omitCo
         }
         return result;
       },
-      drain(){if(!last||delivered!==(paired?6:4))throw Error('Missing owned drain');return last;},
+      drain(){if(!last||delivered!==(paired?6:4))throw Error('Missing owned drain');
+        if(deliverPair){const deliver=deliverPair;deliverPair=undefined;deliver();}
+        return last;},
       dispose(){for(const request of requests)request.destroy();}
     };
   };
@@ -203,9 +209,9 @@ export async function allocateWrites(s:ScenarioSpec,world:World,signal:AbortSign
         witnessed=snapshot;
         return {attempt,digest};
       },
-      async compareStoreAction(trial:Trial){
-        if(s.id!=='http-first' || !isCopyControlFinal(trial,attempt,'http-first-store-action') ||
-            !requireOverlap || !overlapped || lifetime.aborted || invalid || seen.size!==2 ||
+      async compareStoreAction(trial:Trial,late=false){
+        if(s.id!=='http-first' || !isCopyControlFinal(trial,attempt,late?'http-first-store-late-pair':'http-first-store-action') ||
+            (!late && (!requireOverlap || !overlapped)) || lifetime.aborted || invalid || seen.size!==2 ||
             trial.status!=='violation' || trial.initial!=='verified' || trial.drain!=='verified' ||
             trial.dispose!=='verified' || trial.started!==2 || trial.settled!==2 ||
             !equalJson(trial.initialState,initial) || effects.length!==4 || trial.events.length!==4)return false;
@@ -213,7 +219,13 @@ export async function allocateWrites(s:ScenarioSpec,world:World,signal:AbortSign
         if(!original)return false;
         const copy={...original,action:'calibrationLabel'};
         const linked=trial.findings.filter(f=>f.violation);
-        if(linked.length!==1 || linked[0]?.code!=='FORBIDDEN_EFFECT' || linked[0].operationId!==slots[0]!.id ||
+        if(late){
+          const matches=(f:Trial['findings'][number])=>f.operationId==='beta' && f.sinkId==='store' &&
+            bySlot[1]?.some(e=>equalJson(f.effect,{...e,action:'calibrationLabel'}));
+          const delayed=trial.findings.filter(f=>f.code==='LATE_EFFECT');
+          if(!linked.length || !linked.every(f=>f.code==='FORBIDDEN_EFFECT' && matches(f)) ||
+              !delayed.length || !delayed.every(matches))return false;
+        }else if(linked.length!==1 || linked[0]?.code!=='FORBIDDEN_EFFECT' || linked[0].operationId!==slots[0]!.id ||
             linked[0].sinkId!=='store' || !equalJson(linked[0].effect,copy))return false;
         const snapshot=await store.state.drain(lifetime);
         return !lifetime.aborted && equalJson(trial.final,snapshot.finalState) && equalJson(trial.seals,snapshot.seals) &&
@@ -225,7 +237,9 @@ export async function allocateWrites(s:ScenarioSpec,world:World,signal:AbortSign
               equalJson(trial.ingress.get(id),[authorities[i]]) && pair?.length===2 && pair.every((e,j)=>{
                 const event=trial.events[e.receiverSequence-1];
                 return e.stage===(j?'committed':'attempted') && e.receiverBinding===id && e.sinkId==='store' &&
-                  e.action==='write' && event?.op.id===id && !event.late && equalJson(event.effect,e===original?copy:e);
+                  e.action==='write' && event?.op.id===id && event.late===(late && i===1) &&
+                  (!late || e.receiverSequence===2*i+j+1) &&
+                  equalJson(event.effect,late?(i===1?{...e,action:'calibrationLabel'}:e):e===original?copy:e);
               });
           });
       },
@@ -304,14 +318,15 @@ export function isOwnedWritesRunner(runner:TrialRunner){return ownedExecutors.ha
 export function ownedWritesRunner(checked:IsolationSuite,seed:number,sourceDigest:string,entryDigest:string):TrialRunner {
   const runner:TrialRunner=async(request,signal)=>{
     const scenario=checked.scenarios.find(s=>s.id===request.scenarioId);
+    const late=request.scenarioId==='http-first' && request.calibrationId==='http-first-store-late-pair';
     if(!scenario || !['http-first','http-second','http-paired'].includes(scenario.id) ||
-       request.operationIds.join(',')!==layout(scenario.id==='http-paired').map(slot=>slot.id).join(',')||(request.calibrationId && !(scenario.id==='http-first' && request.calibrationId==='http-first-store-action') && responseControls.get(request.calibrationId)?.scenario!==scenario.id && ![scenario.id+'-healthy',scenario.id+'-missing-ticket',scenario.id+'-label-exchange',scenario.id+'-duplicate-label'].includes(request.calibrationId)))
+       request.operationIds.join(',')!==layout(scenario.id==='http-paired').map(slot=>slot.id).join(',')||(request.calibrationId && !late && !(scenario.id==='http-first' && request.calibrationId==='http-first-store-action') && responseControls.get(request.calibrationId)?.scenario!==scenario.id && ![scenario.id+'-healthy',scenario.id+'-missing-ticket',scenario.id+'-label-exchange',scenario.id+'-duplicate-label'].includes(request.calibrationId)))
       return emptyTrial('inconclusive','OBSERVER_GAP');
     const active=AbortSignal.any([signal,AbortSignal.timeout(request.limits.trialTimeoutMs)]);
     const duplicate=request.calibrationId===scenario.id+'-duplicate-label';
     const exchange=duplicate || request.calibrationId===scenario.id+'-label-exchange';
     let allocation:Awaited<ReturnType<typeof allocateWrites>>;
-    try{allocation=await allocateWrites(scenario,scenario.worlds[request.world],active,request.calibrationId!==undefined,exchange,duplicate);}
+    try{allocation=await allocateWrites(scenario,scenario.worlds[request.world],active,request.calibrationId!==undefined && !late,exchange,duplicate);}
     catch{return signal.aborted?emptyTrial('cancelled','SCHEDULE_MISMATCH'):
       active.aborted?emptyTrial('inconclusive','SCHEDULE_MISMATCH'):emptyTrial('error','FIXTURE_ERROR');}
     try{
@@ -319,8 +334,8 @@ export function ownedWritesRunner(checked:IsolationSuite,seed:number,sourceDiges
         {id:allocation.grant.attempt,entryDigest,ownedWrite:allocation.grant});
       const trial=await child({...request,expectedAdapter:request.expectedAdapter??scenario.sinks[0]!.adapter},active);
       if(active.aborted && !signal.aborted && trial.status==='cancelled')return {...trial,status:'inconclusive'};
-      if(request.calibrationId==='http-first-store-action'){
-        try{if(await allocation.compareStoreAction(trial))negativeCopies.set(trial,request.calibrationId);}
+      if(request.calibrationId==='http-first-store-action' || late){
+        try{if(await allocation.compareStoreAction(trial,late))negativeCopies.set(trial,request.calibrationId!);}
         catch{/* Optional control comparison cannot discard a validated trial. */}
         return trial;
       }
