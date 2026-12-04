@@ -497,3 +497,16 @@ passed all nine development jobs for the owned-deadline fix. The timer
 ownership and expiration tests passed on Windows as well as Linux and
 macOS, with only the separate POSIX cancellation test skipped on Windows.
 These jobs tested the timer-fix commit before the new SQLite worker test.
+
+## Residual heap after a quiet interval
+
+Three fresh Linux/Node 24.22.3 loopback processes ran the same 300-cycle
+workload using `node --expose-gc bench/lifecycle-heap.mjs loopback 300 --idle-check`.
+Each baseline and final sample waited 1.5 seconds and ran the same explicit
+GC procedure. Final post-GC heap remained 552736, 559056 and 552760 bytes above
+the matched baseline. The [sample series](../bench/recorded-heap-idle-linux-node24.json)
+confirms that a quiet interval alone does not consistently explain the
+residual growth. Exploratory heap captures showed Node signal-finalization
+bookkeeping in some captures but not consistently after idling. Do not infer
+that those records account for all remaining retention, and avoid publishing
+the raw process heap snapshots. The memory gate remains open.

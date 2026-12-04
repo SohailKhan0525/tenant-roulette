@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {arch,cpus,platform} from 'node:os';
 import {performance} from 'node:perf_hooks';
-import {setImmediate} from 'node:timers/promises';
+import {setImmediate,setTimeout as wait} from 'node:timers/promises';
 import {runIsolationSuite} from '../dist/index.js';
 import calibrationSuite from '../examples/calibration-suite.mjs';
 import localSuite from '../examples/local-suite.mjs';
@@ -12,6 +12,7 @@ assert(['direct','loopback'].includes(transport),'Choose direct or loopback');
 const limits={maxSchedules:1,lateObservationMs:0};
 const warmups=10, cycles=Number(process.argv[3]??100);
 assert([100,300].includes(cycles),'Choose 100 or 300 measured cycles');
+const idleMs=process.argv[4]==='--idle-check'?1500:0;
 const expected={trials:6, completedSchedules:2, observedOperations:12, observedReceipts:24,
   incompleteTrials:0, invalidTrials:0};
 const resourceTypes=['TCPServerWrap','TCPSocketWrap','Timeout'];
@@ -43,10 +44,13 @@ async function sample(cycle){
 }
 for(let i=0;i<warmups;i++)await runCycle();
 const memory=[await sample(0)], times=[];
+const settled=[];
+if(idleMs){await wait(idleMs);settled.push(await sample(0));}
 for(let i=1;i<=cycles;i++){
   times.push(await runCycle());
   if(i%5===0)memory.push(await sample(i));
 }
+if(idleMs){await wait(idleMs);settled.push(await sample(cycles));}
 function median(values){
   const s=[...values].sort((a,b)=>a-b);
   return (s[Math.floor(s.length/2)]+s[Math.floor((s.length-1)/2)])/2;
@@ -57,4 +61,4 @@ console.log(JSON.stringify({node:process.version,os:platform(),arch:arch(),cpu:c
   heapFirstFiveMedian:median(first.map(x=>x.heapUsed)),heapLastFiveMedian:median(last.map(x=>x.heapUsed)),
   rssFirstFiveMedian:median(first.map(x=>x.rss)),rssLastFiveMedian:median(last.map(x=>x.rss)),
   medianCycleMs:median(times),p95CycleMs:[...times].sort((a,b)=>a-b)[Math.ceil(.95*times.length)-1],
-  memory,cycleMs:times},null,2));
+  memory,cycleMs:times,idleMs,settled},null,2));
