@@ -719,3 +719,19 @@ undeclared ownership is represented as null. This is a presentation-only
 projection, after classification. The test verifies known and unknown
 cases, synthetic unlisted properties, and unchanged finding diagnostics.
 It does not describe a verified disclosure on a real target.
+
+## Exact correlation control and worker limitation
+
+A package-owned SQLite test uses two authorized writes to distinct rows
+owned by the same synthetic principal. Ordinary, paired copied observations,
+duplicated stages and missing assignments leave the same outcomes and
+persisted rows. The fixture-local test distinguishes these cases. The
+worker's current mismatch diagnostics do not retain independent receipt
+stage and receiver association, so those diagnostics alone cannot certify
+a correlation surface. Such surface coverage remains incomplete.
+
+Run #24's Windows/Node 22 runner also reported startup, watchdog and
+SQLite lock failures across several parallel files. Windows test orchestration
+now limits general file-level concurrency to two. The isolated SQLite files
+remain serialized. No runtime, timeout, assertion, platform or test
+requirement has been removed. This runner change needs fresh Windows evidence.

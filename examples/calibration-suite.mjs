@@ -37,6 +37,24 @@ function loopbackScenario(base){
     }};
 }
 
+// Private calibration for exactly two attempted/committed receipt pairs.
+export function pairedCopies(forward){
+  const copies=[];
+  return {
+    record(ticket,receipt){
+      if(copies.length===4)throw Error('Unexpected receipt count');
+      copies.push([ticket,structuredClone(receipt)]);
+    },
+    flush(){
+      const tickets=[...new Set(copies.map(([ticket])=>ticket))];
+      if(copies.length!==4 || tickets.length!==2 || tickets.some(ticket=>!ticket ||
+          copies.filter(([t])=>t===ticket).length!==2))throw Error('Missing receipt pair');
+      for(const [ticket,receipt] of copies.splice(0))
+        forward(ticket===tickets[0]?tickets[1]:tickets[0],receipt);
+    },
+  };
+}
+
 // Changes apply to observations after the owned receiver has made its decision.
 function receiptControl(scenario, intercept){
   return context=>{
@@ -65,13 +83,12 @@ export default function calibrationSuite(){
         }},
       {id:scenario.id+'-ticket-swap',scenarioId:scenario.id,kind:'ticket-swap',
         surfaceIds:['correlation:'+surface],acceptableVerdicts:['inconclusive'],
-        requiredFindingCodes:['RECEIVER_BINDING_MISMATCH'],createFixture:receiptControl(scenario,forward=>{
-          let first;
-          return (ticket,receipt)=>{
-            first??=ticket;
-            forward(first,receipt);
-          };
-        })},
+        requiredFindingCodes:['RECEIVER_BINDING_MISMATCH'],async createFixture(context){
+          const copies=pairedCopies(context.observations.recordEffect);
+          const fixture=await scenario.createFixture({...context,observations:{...context.observations,
+            recordEffect:copies.record}});
+          return {...fixture,drain(signal){copies.flush();return fixture.drain(signal);}};
+        }},
       {id:scenario.id+'-unobserved-commit',scenarioId:scenario.id,kind:'sink-bypass',
         surfaceIds:['effect:store'],acceptableVerdicts:['inconclusive'],
         requiredFindingCodes:['OBSERVER_GAP'],createFixture:receiptControl(scenario,forward=>(ticket,receipt)=>{

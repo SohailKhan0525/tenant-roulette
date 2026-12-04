@@ -130,3 +130,20 @@ test('response credit follows the protected operation and each observed pointer'
     assert.equal(result.verdict,'inconclusive');
   }
 });
+
+test('ticket diagnostics alone cannot qualify an adapter correlation surface',async()=>{
+  const {default:makeSuite}=await import('../examples/calibration-suite.mjs');
+  for(const mode of ['paired','omit','duplicate','wrong scope']){
+    const suite=makeSuite(),scenario=suite.scenarios[0];
+    suite.calibrations=suite.calibrations.filter(c=>c.scenarioId===scenario.id &&
+      (c.kind==='missing-ticket'||(c.kind==='ticket-swap' && mode!=='omit')));
+    const swap=suite.calibrations.find(c=>c.kind==='ticket-swap');
+    if(mode==='duplicate')suite.calibrations.push({...swap,id:'duplicate-swap'});
+    if(mode==='wrong scope')swap.surfaceIds=['effect:store'];
+    const report=await runIsolationSuite(suite,options);
+    assert.ok(report.details.calibration.every(c=>c.status==='passed'),mode);
+    assert.ok(report.details.coverage.every(scope=>scope.authorityCoverage
+      .filter(c=>c.surfaceId.startsWith('correlation:')).every(c=>c.status==='incomplete')),mode);
+    assert.equal(report.verdict,'inconclusive');
+  }
+});

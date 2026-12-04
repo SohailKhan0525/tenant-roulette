@@ -12,6 +12,9 @@ function run(files, options) {
   return result.status ?? 1;
 }
 
-const ordinaryStatus = run(ordinary, []);
+// Windows hosted runs create several additional processes per test file.
+// Limit file scheduling, without altering fixture/watchdog deadlines or skipping tests.
+const ordinaryOptions = process.platform === 'win32' ? ['--test-concurrency=2'] : [];
+const ordinaryStatus = run(ordinary, ordinaryOptions);
 const isolatedStatus = run(isolated, ['--test-concurrency=1']);
 process.exitCode = ordinaryStatus || isolatedStatus;

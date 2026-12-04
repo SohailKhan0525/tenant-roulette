@@ -240,8 +240,7 @@ try {
       assert.ok(bypass.actualCodes.includes('OBSERVER_GAP'));
       assert.deepEqual(coverage.effectCoverage,[{surfaceId:'effect:store',status:'incomplete'}]);
       for(const surface of [...coverage.authorityCoverage,...coverage.responseCoverage]){
-        const exercised=surface.surfaceId.startsWith('correlation:')||
-          surface.surfaceId==='response:'+coverage.directedActorPair.protectedActorId;
+        const exercised=surface.surfaceId==='response:'+coverage.directedActorPair.protectedActorId;
         assert.equal(surface.status,exercised?'complete':'incomplete');
       }
     }
