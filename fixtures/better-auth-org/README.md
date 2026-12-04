@@ -47,3 +47,13 @@ exercises a maintained library's owner rename. It does not test a deployed app,
 denials, failing SQLite journal writes, rollback, multi-membership, or
 concurrent requests.
 Each org name is a world input; no confidentiality guarantee is inferred.
+
+To run the optional limited calibration exercise:
+
+    node dist/cli.js check fixtures/better-auth-org/calibration-suite.mjs --max-schedules 1 --json
+
+It runs the unchanged healthy control and a control that omits a synthetic
+receipt's correlation ticket, in both directions. Requests and persisted
+updates are unchanged. Both omitted-ticket controls must report
+`UNATTRIBUTED_EFFECT` and remain inconclusive. The four controls do not
+complete calibration for all surfaces.

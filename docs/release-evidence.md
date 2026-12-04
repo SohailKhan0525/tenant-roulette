@@ -139,3 +139,10 @@ successful repetitions. This is a locally authored fixture against a
 maintained library, not an independently maintained full application. It
 does not establish production coverage or tenant confidentiality and does
 not exercise failing journal writes or concurrency.
+
+An optional limited Better Auth calibration run uses the same ordinary
+organization writes and four controls (two healthy, two with intentionally
+unattributed fixture receipts). Both omission controls reported
+`UNATTRIBUTED_EFFECT` and inconclusive, and both healthy controls reported
+no violation. The overall suite remained inconclusive, as the remaining
+required coverage is not provided. Ten trials and twenty operations ran.
