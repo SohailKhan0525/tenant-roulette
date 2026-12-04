@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import reportSchema from '../schemas/report.schema.json' with {type:'json'};
 import {randomUUID} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -110,6 +111,39 @@ test('confirmed control-only notes cell discrepancy survives independent receipt
 });
 
 
+function assertHealthySubjects(report,mode){
+  const defs=reportSchema.$defs;
+  const known=(values,value)=>values.includes(value)?value:'unknown';
+  const trials=report.details.trials;
+  for(const [index,trial] of trials.entries()){
+    if(trial.role==='control' || trial.verdict==='no-violation-observed')continue;
+    const linked=new Set(trial.findingIds);
+    const codes=report.findings.filter(f=>linked.has(f.id)).map(f=>f.code);
+    const lifecycle=value=>known(defs.verificationStatus.enum,value);
+    assert.fail('Marker subject '+JSON.stringify({
+      mode:known(['missing','stale','unchanged','corrupt'],mode),trial:index+1,
+      role:known(defs.trial.properties.role.enum,trial.role),verdict:known(defs.verdict.enum,trial.verdict),
+      initial:lifecycle(trial.initialStateStatus),drain:lifecycle(trial.drainStatus),dispose:lifecycle(trial.disposeStatus),
+      codes:defs.findingCode.enum.filter(code=>codes.includes(code)),
+      durationMs:Number.isSafeInteger(trial.durationMs) && trial.durationMs>=0?trial.durationMs:null
+    }));
+  }
+}
+
+test('marker subject failure describes only the first affected trial and its linked codes',()=>{
+  const trial={role:'variant',verdict:'inconclusive',initialStateStatus:'verified',drainStatus:'failed',
+    disposeStatus:'verified',durationMs:317,findingIds:['a','b','c']};
+  const findings=[{id:'a',code:'DRAIN_INCOMPLETE'},{id:'b',code:'DRAIN_INCOMPLETE'},
+    {id:'c',code:'unlisted diagnostic'},{id:'d',code:'FIXTURE_ERROR'}];
+  const report={details:{trials:[{role:'control'},trial]},findings};
+  assert.throws(()=>assertHealthySubjects(report,'missing'),error=>{
+    assert.deepEqual(JSON.parse(error.message.slice('Marker subject '.length)),{
+      mode:'missing',trial:2,role:'variant',verdict:'inconclusive',initial:'verified',drain:'failed',
+      dispose:'verified',codes:['DRAIN_INCOMPLETE'],durationMs:317});
+    return true;
+  });
+});
+
 test('a declared marker with the same gap diagnosis fails without its confirmed transition',{skip:!sqlite},async t=>{
   const {mkdtempSync,rmSync,writeFileSync}=await import('node:fs');
   const {tmpdir}=await import('node:os');
@@ -141,7 +175,7 @@ test('a declared marker with the same gap diagnosis fails without its confirmed 
     assert.equal(control.status,'failed',mode);
     assert.deepEqual(control.actualCodes,['OBSERVER_GAP'],mode);
     assert.equal(r.summary.calibrationPassed,false);
-    assert.ok(r.details.trials.filter(x=>x.role!=='control').every(x=>x.verdict==='no-violation-observed'));
+    assertHealthySubjects(r,mode);
   }
 });
 

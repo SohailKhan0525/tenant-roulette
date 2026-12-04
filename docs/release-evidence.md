@@ -1030,3 +1030,21 @@ The expiry test harness owns cleanup of the expired allocation. The
 normal branches use the production runner's cleanup. This is not a
 mid-operation cancellation or long-run heap test. No packaged files
 were changed for this regression.
+
+## Development diagnostics: CI #39 and benchmark storage
+
+The [public test-only run #39](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47382764370)
+passed eight jobs at source `ce3ec48dc16b638857ed241d3e121a0bcd5258a6`.
+Windows Node 22 passed the new paired-expiry test but failed a different
+SQLite marker subject assertion. The earlier failure did not name the trial
+or the lifecycle stage. The assertion still requires every subject trial to
+be healthy and now identifies the first affected subject using allowlisted
+statuses and codes, its invocation ordinal, and elapsed milliseconds. It
+does not include fixture contents, runtime paths or authentication material.
+
+The repeated in-process benchmark now allocates its numeric sample storage
+before sampling and reconstructs the same report shape afterward. A separate
+installed-archive diagnostic measured roughly 19.3 KB of retained sample
+history in the prior harness. Removing that measurement overhead improves
+the diagnostic but is not a runtime memory fix. The long-run memory
+verification is still open.

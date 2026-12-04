@@ -42,15 +42,31 @@ async function sample(cycle){
   return {cycle,...process.memoryUsage(),observedResources:Object.fromEntries(
     resourceTypes.map(t=>[t,reported.filter(x=>x===t).length]))};
 }
+// Allocate numeric storage before the baseline. Keeping one JS object per
+// sample and growing the duration array makes the sampler part of heap growth.
+const fields=['cycle','rss','heapTotal','heapUsed','external','arrayBuffers'];
+const stride=fields.length+resourceTypes.length;
+const samples=new Float64Array((cycles/5+1)*stride);
+const durations=new Float64Array(cycles);
+function save(index,row){
+  fields.forEach((key,i)=>{samples[index*stride+i]=row[key];});
+  resourceTypes.forEach((key,i)=>{samples[index*stride+fields.length+i]=row.observedResources[key];});
+}
 for(let i=0;i<warmups;i++)await runCycle();
-const memory=[await sample(0)], times=[];
+save(0,await sample(0));
 const settled=[];
 if(idleMs){await wait(idleMs);settled.push(await sample(0));}
 for(let i=1;i<=cycles;i++){
-  times.push(await runCycle());
-  if(i%5===0)memory.push(await sample(i));
+  durations[i-1]=await runCycle();
+  if(i%5===0)save(i/5,await sample(i));
 }
 if(idleMs){await wait(idleMs);settled.push(await sample(cycles));}
+// Reconstruct the original output shape only after all heap readings.
+const times=Array.from(durations);
+const memory=Array.from({length:cycles/5+1},(_,index)=>({
+  ...Object.fromEntries(fields.map((key,i)=>[key,samples[index*stride+i]])),
+  observedResources:Object.fromEntries(resourceTypes.map((key,i)=>[key,samples[index*stride+fields.length+i]])),
+}));
 function median(values){
   const s=[...values].sort((a,b)=>a-b);
   return (s[Math.floor(s.length/2)]+s[Math.floor((s.length-1)/2)])/2;
