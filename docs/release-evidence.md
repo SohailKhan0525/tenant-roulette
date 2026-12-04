@@ -1080,3 +1080,14 @@ The three changed-actor projections and the ingress, correlation and effect
 grades remain incomplete in this fixture. The overall verdict remains
 inconclusive. This is a development check on synthetic owned fixtures, not
 a claim about deployed applications.
+
+## Development check: copied ingress disagreement
+
+After the two independently confirmed authorized writes, the regression
+changes only a copied ingress observation in the result. The classifier
+reports a dispatch mismatch without a violation. The supervisor withholds
+listener confirmation; an unrelated diagnostic cannot grant it. This
+distinguishes inconsistent metadata from independently verified receiver
+authority evidence. The test does not change actual authorization or
+complete ingress coverage. It passed on Linux with Node 24.22.3 against
+the exact development pack used for the four-response check.
