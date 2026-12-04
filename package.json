@@ -1,6 +1,6 @@
 {
   "name": "@unhinged-labs/tenant-roulette",
-  "version": "0.0.0-dev.2",
+  "version": "1.0.0",
   "description": "Bounded defensive tenant-isolation regression testing for controlled Node.js fixtures",
   "type": "module",
   "license": "MIT",
@@ -46,5 +46,10 @@
   },
   "bin": {
     "tenant-roulette": "./dist/cli.js"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SohailKhan0525/tenant-roulette.git"
+  },
+  "homepage": "https://github.com/SohailKhan0525/tenant-roulette#readme"
 }

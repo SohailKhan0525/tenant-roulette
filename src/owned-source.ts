@@ -9,7 +9,7 @@ import {TenantRouletteError} from './types.js';
 const root=fileURLToPath(new URL('../',import.meta.url));
 export const ownedEntry=resolve(root,'examples/controller-loopback.mjs');
 const pins=[
-  ['package.json',1398,'a190635df0ed7d0ffe7cf8f0c4cd65f5ea1014d1e4a0bba618aba1c3b7a71c3e'],
+  ['package.json',1579,'37a45578ad49aef5f3be72bfc5c7727d43120154beb04826923a6fa20f1251fd'],
   ['examples/build-lock.yaml',910,'dee927fecad6faa9b3ff77da6f211f866671e52f58b21f836e155c8ac0514006'],
   ['examples/local-suite.mjs',2685,'1b22102455a610eb8b3100b76d38bfee5d0b9ca44058fe91f5ed605b21cadad0'],
   ['examples/calibration-suite.mjs',7991,'d1330b7548c78a0f5a3462203d12e79d68e4da1dfa29141459a494e02a7550c1'],

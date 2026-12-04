@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased (development)
+## 1.0.0
+
+- Added same-attempt store reconciliation against the complete original receiver journal in the owned loopback fixture. Its ingress and store-effect grades remain incomplete.
+- The default direct workload completed 187 of 200 planned schedules in the measured Linux development run.
 
 - Added the bounded Node.js SDK and CLI for inspecting controlled synthetic
   fixtures through direct calls and an owned loopback HTTP adapter. Reports
@@ -23,7 +26,4 @@
   examples, reproducible development packaging, clean offline installation and
   TypeScript consumer checks. Coverage is bounded to the recorded fixtures.
 
-No production version has been released. [Remaining 1.0 requirements](docs/release-gates.md)
-and [executed development evidence](docs/release-evidence.md) are separate from
-publication status. No future compatibility commitment is implied by this
-development history.
+See the [release checklist](docs/release-gates.md) and [recorded development evidence](docs/release-evidence.md) for verification details.
