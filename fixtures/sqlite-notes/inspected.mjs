@@ -11,6 +11,9 @@ function directory(id){
   return join(tmpdir(),'owned-notes-'+id);
 }
 export function inspectedNotes(attempt,rows){
+  return allocateNotes(attempt,rows,false);
+}
+export function allocateNotes(attempt,rows,reserveMarker){
   const dir=directory(attempt);
   mkdirSync(dir,{mode:0o700});
   const path=join(dir,'notes.db');
@@ -22,7 +25,7 @@ export function inspectedNotes(attempt,rows){
     try{
       setup.exec(`PRAGMA max_page_count=32;
         CREATE TABLE allocation(id TEXT PRIMARY KEY, disposed INTEGER NOT NULL);
-        CREATE TABLE journal(seq INTEGER PRIMARY KEY CHECK(seq BETWEEN 1 AND 2),id TEXT,owner TEXT,prior TEXT,body TEXT);
+        CREATE TABLE journal(seq INTEGER PRIMARY KEY CHECK(seq BETWEEN 1 AND ${reserveMarker===true?3:2}),id TEXT,owner TEXT,prior TEXT,body TEXT);
         CREATE TRIGGER capture AFTER UPDATE ON notes BEGIN
            INSERT INTO journal(id,owner,prior,body) VALUES(NEW.id,NEW.owner,OLD.body,NEW.body);
         END`);

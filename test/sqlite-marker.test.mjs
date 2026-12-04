@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {confirmedDrainRead,makeIsolatedTrialRunner,verifyEntry} from '../dist/isolated-trial.js';
+import {describeSetup,describeTrial} from '../dist/trial-executor.js';
+import {resolveLimits} from '../dist/limits.js';
+import {identifySources} from '../dist/identity.js';
+import {digestJson} from '../dist/witness.js';
+import {adjudicateCompletedTrial} from '../dist/adjudicate.js';
+let sqlite=true;
+try{await import('node:sqlite');}catch(e){if(e.code!=='ERR_UNKNOWN_BUILTIN_MODULE')throw e;sqlite=false;}
+
+test('confirmed control-only notes cell discrepancy survives independent receipt reconciliation',{skip:!sqlite},async()=>{
+  const {default:factory,inspectedNotes,caseId}=await import('./support/sqlite-marker.mjs');
+  const suite=factory({}),entry=await verifyEntry(fileURLToPath(new URL('./support/sqlite-marker.mjs',import.meta.url)));
+  const identity=await identifySources(suite);
+  assert.ok(identity.verified);
+  const ids=['alpha','beta'],limits=resolveLimits({lateObservationMs:0});
+  let previous;
+  for(const mode of ['marked','unchanged','premature','omitted','corrupt','replay','subject']){
+    const control=mode!=='subject'?caseId:undefined;
+    const {scenario,definitionDigest}=describeTrial(suite,'alpha-view',ids,control);
+    const world=scenario.worlds.baseline,adapter=scenario.sinks[0].adapter;
+    const request={scenarioId:scenario.id,operationIds:ids,world:'baseline',definitionDigest,
+      expectedSetup:describeSetup(scenario,world),expectedAdapter:adapter,limits,
+      ...(control?{calibrationId:control}:{}),schedule:{strategy:'sequential',seed:1}};
+    const attempt=randomUUID(),reader=inspectedNotes(attempt,world.initialSinkState.notes.records,control);
+    try{
+      const read=reader.inspect??reader.read,initial=read();
+      if(mode==='subject')assert.equal(reader.mark,undefined);
+      let pair;
+      const runner=makeIsolatedTrialRunner(entry.path,1,identity.digest,async binding=>{
+        const before=read();
+        if(['marked','omitted','corrupt'].includes(mode))reader.mark();
+        pair=mode==='replay'?previous:{before,after:read()};
+        if(mode==='premature')pair={before:initial,after:before};
+        if(mode==='omitted')pair.after.changes.pop();
+        if(mode==='corrupt')pair.after.records[1].data='corrupted copy';
+        return {attempt:binding.attempt,digest:digestJson(pair)};
+      },{id:attempt,entryDigest:entry.entryDigest});
+      const trial=await runner(request,new AbortController().signal);
+      assert.equal(trial.status,'no-violation-observed');
+      const attestation=confirmedDrainRead(trial);
+      assert.ok(attestation);
+      function verify(raw,observations) {
+        assert.equal(confirmedDrainRead(raw),attestation);
+        assert.equal(attestation.role,'calibration');
+        assert.equal(attestation.attempt,attempt);
+        assert.equal(attestation.definitionDigest,definitionDigest);
+        assert.equal(attestation.digest,digestJson(observations));
+        const checked=adjudicateCompletedTrial(raw,scenario,world,limits,adapter);
+        assert.deepEqual(checked.findings,[]);
+        assert.equal(checked.dispose,'verified');
+        assert.equal(checked.drain,'verified');
+        assert.deepEqual(checked.seals,[{sinkId:'notes',throughReceiverSequence:4}]);
+        const initialRows=world.initialSinkState.notes.records;
+        assert.deepEqual(initial,{attempt,records:initialRows,changes:[]});
+        const commits=checked.events.filter(e=>e.effect.stage==='committed');
+        assert.equal(commits.length,2);
+        const changes=commits.map(({op,effect})=>{
+          const row=initialRows.find(r=>r.key===effect.data.key);
+          assert.equal(row.owner.actorId,op.actorId);
+          return [row.key,row.owner.actorId,row.data,effect.data.value];
+        });
+        const records=checked.final.sinkState.notes.records;
+        assert.deepEqual(observations.before,{attempt,records,changes});
+        assert.deepEqual(observations.after,{attempt,records:records.map(r=>r.key==='alpha'?{...r,data:'controller-marker'}:r),
+          changes:[...changes,['alpha','alpha','saved','controller-marker']]});
+      }
+      if(mode==='marked'){
+        verify(trial,pair);
+        previous=pair;
+        for(const bad of [{before:initial,after:pair.after},{before:pair.before,after:pair.before},
+          {before:pair.before,after:{...pair.after,changes:pair.before.changes}}])
+          assert.throws(()=>verify(trial,bad),assert.AssertionError);
+        assert.throws(()=>verify({...trial,seals:[]},pair),assert.AssertionError);
+        assert.throws(()=>verify({...trial,events:[]},pair),assert.AssertionError);
+        for(const damaged of [{...trial,seals:[]},{...trial,events:trial.events.slice(1)}]){
+          assert.notEqual(adjudicateCompletedTrial(damaged,scenario,world,limits,adapter).status,'no-violation-observed');
+        }
+        assert.throws(()=>reader.mark());
+      }else assert.throws(()=>verify(trial,pair),assert.AssertionError);
+    }finally{reader.close();}
+  }
+
+  const cli=spawnSync(process.execPath,['dist/cli.js','check',entry.path,'--max-schedules','1','--json'],
+    {encoding:'utf8',timeout:30000,maxBuffer:2*1024*1024});
+  assert.ifError(cli.error);
+  assert.equal(cli.status,4,cli.stderr);
+  const report=JSON.parse(cli.stdout),[calibration]=report.details.calibration;
+  assert.equal(report.verdict,'inconclusive');
+  assert.equal(report.summary.calibrationPassed,false);
+  assert.equal(calibration.caseId,caseId);
+  assert.equal(calibration.actualVerdict,'inconclusive');
+  assert.ok(calibration.actualCodes.includes('OBSERVER_GAP'));
+  assert.ok(report.details.trials.filter(t=>t.role!=='control').every(t=>t.verdict==='no-violation-observed'));
+  assert.doesNotMatch(cli.stdout,/controller-marker|owned-notes-/);
+});

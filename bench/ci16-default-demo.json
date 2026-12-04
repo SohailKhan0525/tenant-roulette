@@ -1,0 +1,76 @@
+{
+  "workflowRun": 47335365815,
+  "sourceCommit": "96eabcda232b0eb32128e4e08ea4a4fde15943bf",
+  "allMeasuredVerdicts": "inconclusive",
+  "samples": [
+    {
+      "job": "macos-latest / Node 24",
+      "archiveMatched": true,
+      "node": "v24.23.0",
+      "elapsedMs": 109285.601542,
+      "completed": 200,
+      "planned": 200
+    },
+    {
+      "job": "windows-latest / Node 24",
+      "archiveMatched": true,
+      "node": "v24.23.0",
+      "elapsedMs": 118359.17199999999,
+      "completed": 180,
+      "planned": 200
+    },
+    {
+      "job": "ubuntu-latest / Node 24",
+      "archiveMatched": true,
+      "node": "v24.23.0",
+      "elapsedMs": 118298.13678,
+      "completed": 184,
+      "planned": 200
+    },
+    {
+      "job": "ubuntu-latest / Node 26",
+      "archiveMatched": true,
+      "node": "v26.14.0",
+      "elapsedMs": 108276.446052,
+      "completed": 200,
+      "planned": 200
+    },
+    {
+      "job": "ubuntu-latest / Node 22",
+      "archiveMatched": true,
+      "node": "v22.23.5",
+      "elapsedMs": 118318.87022900001,
+      "completed": 148,
+      "planned": 200
+    },
+    {
+      "job": "macos-latest / Node 26",
+      "archiveMatched": true,
+      "node": "v26.14.0",
+      "elapsedMs": 107546.199708,
+      "completed": 200,
+      "planned": 200
+    },
+    {
+      "job": "macos-latest / Node 22",
+      "archiveMatched": true,
+      "node": "v22.23.5",
+      "elapsedMs": 118223.184417,
+      "completed": 190,
+      "planned": 200
+    },
+    {
+      "job": "windows-latest / Node 22",
+      "archiveMatched": true,
+      "node": "v22.23.5",
+      "elapsedMs": 118435.3677,
+      "completed": 110,
+      "planned": 200
+    },
+    {
+      "job": "windows-latest / Node 26",
+      "status": "not measured",
+      "reason": "A separate SQLite acceptance test cancelled before the benchmark step"
+    }
+  ]
+}

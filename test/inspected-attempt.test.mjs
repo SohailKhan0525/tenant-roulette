@@ -12,7 +12,7 @@ try { await import('node:sqlite'); } catch (error) {
 test('controller reconciles one sealed attempt against private read-only SQLite snapshots',
   {skip:!sqlite && 'node:sqlite unavailable'}, () => {
     const script = fileURLToPath(new URL('./support/inspected-attempt.mjs', import.meta.url));
-    const child = spawnSync(process.execPath,[script],{encoding:'utf8',timeout:8000,maxBuffer:65536});
+    const child = spawnSync(process.execPath,[script],{encoding:'utf8',timeout:30000,maxBuffer:65536});
     assert.ifError(child.error);
     assert.equal(child.status,0,child.stderr);
   });

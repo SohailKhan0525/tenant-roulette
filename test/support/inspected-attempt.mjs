@@ -73,7 +73,10 @@ async function attempt(challenge) {
         }}});
     };
     const limits = resolveLimits({lateObservationMs:0});
-    const receipt = await runTrial(scenario,world,limits,AbortSignal.timeout(3000),{strategy:'sequential'});
+    // This is the healthy acceptance path, not a cancellation test. Use the
+    // trial's own bounded lifecycle and the parent process watchdog rather
+    // than racing an unrelated three-second abort on busy CI runners.
+    const receipt = await runTrial(scenario,world,limits,new AbortController().signal,{strategy:'sequential'});
     assert.equal(receipt.status,'no-violation-observed',JSON.stringify(receipt.findings));
     assert.deepEqual(inspector.prepare('SELECT seq,effect,stage FROM journal ORDER BY seq').all().map(Object.values),
       receipt.events.map(({effect:e}) => [e.receiverSequence,e.effectId,e.stage]));

@@ -10,7 +10,7 @@ interface Reader {
   read():unknown;
   close():void;
 }
-type OpenReader=(attempt:string,seedRows:readonly ControlledRecord[])=>Reader;
+type OpenReader=(attempt:string,seedRows:readonly ControlledRecord[],calibrationId?:string)=>Reader;
 const snapshot=(reader:Reader)=>cloneJson(reader.read(),{maxBytes:16384});
 
 export function inspectedNotesRunner(entry:{path:string;entryDigest:string},seed:number,suite:IsolationSuite,
@@ -27,7 +27,7 @@ export function inspectedNotesRunner(entry:{path:string;entryDigest:string},seed
     let reader:Reader|undefined;
     let closed=false;
     try {
-      reader=(open as OpenReader)(attempt,cloneJson(rows) as unknown as ControlledRecord[]);
+      reader=(open as OpenReader)(attempt,cloneJson(rows) as unknown as ControlledRecord[],request.calibrationId);
       // Detach both reads from fixture objects, bounding their serialized sizes.
       let before:JsonValue|undefined, after:JsonValue|undefined;
       try {before=snapshot(reader);}catch{/* Still exercise the ordinary operations. */}

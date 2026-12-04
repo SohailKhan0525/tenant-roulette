@@ -546,3 +546,24 @@ unexplained-change calibration. The coverage gate stays incomplete.
 Synchronous code supplied by a trusted fixture can block its own controller;
 the outer CLI watchdog still applies, and hard termination can prevent
 fixture-owned temporary-directory cleanup.
+
+## Default-demo runners and positive synthetic calibration
+
+In [run #16](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47335365815),
+eight measured cells returned real coverage summaries before the 120-second
+budget. They completed 110–200 of 200 schedules in 107.546–118.435 seconds.
+Windows/Node 26 did not run the benchmark: a repository-only healthy SQLite
+acceptance test hit its unrelated 3-second abort. That redundant abort was
+removed without changing the asserted verdict or the production limit.
+The trial's normal budget and the surrounding child watchdog still bound it.
+[Measurements and missing cell](../bench/ci16-default-demo.json) are retained;
+the one failed job is not reported as passed.
+
+The repository-only positive calibration now verifies a known, synthetic
+controller-owned cell change between independent reads inside an accepted
+post-drain observation window. Ordinary subject writes are unchanged.
+The local test rejects stale, malformed, unconfirmed and subject-role
+evidence. The installed CLI reports the expected inconclusive control
+with an observation gap while preserving ordinary subject results.
+The generic gap alone still cannot grant complete receiver coverage or
+attribute the controller marker to a subject write.
