@@ -229,7 +229,9 @@ async function execute(suite:IsolationSuite,options:RunOptions,witness?:ReplayWi
     const authorityCoverage=adapter?[covered(`ingress:${adapter.id}`,['healthy','wrong-authority']),
       covered(`correlation:${adapter.id}`,['missing-ticket','ticket-swap'])]:[];
     const responseCoverage=s.responseProjections.map(p=>covered(`response:${p.operationId}`,['foreign-data']));
-    const effectCoverage=s.sinks.map(x=>covered(`effect:${x.id}`,['healthy','unauthorized-effect','sink-bypass','late-effect']));
+    // A passed bypass control can mean only that an observation gap was detected.
+    // Calibration records currently carry no independent, sink-specific bypass proof.
+    const effectCoverage=s.sinks.map(x=>({surfaceId:`effect:${x.id}`,status:'incomplete' as const}));
     const missing:string[]=[];
     if(!adapter||![...authorityCoverage,...responseCoverage,...effectCoverage].every(c=>c.status==='complete'))
       missing.push(witness?'Replay verifies the selected finding, not completeness of all surfaces.':'Required calibration evidence is incomplete.');

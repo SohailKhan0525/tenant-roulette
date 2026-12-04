@@ -236,8 +236,11 @@ try {
         }
       }
       const coverage=result.details.coverage.find(c=>c.scenarioId===scenario);
-      for(const surface of [...coverage.authorityCoverage,...coverage.responseCoverage,...coverage.effectCoverage]){
-        const exercised=surface.surfaceId==='effect:store'||surface.surfaceId.startsWith('correlation:')||
+      const bypass=controls.find(c=>c.kind==='sink-bypass');
+      assert.ok(bypass.actualCodes.includes('OBSERVER_GAP'));
+      assert.deepEqual(coverage.effectCoverage,[{surfaceId:'effect:store',status:'incomplete'}]);
+      for(const surface of [...coverage.authorityCoverage,...coverage.responseCoverage]){
+        const exercised=surface.surfaceId.startsWith('correlation:')||
           surface.surfaceId==='response:'+coverage.directedActorPair.protectedActorId;
         assert.equal(surface.status,exercised?'complete':'incomplete');
       }

@@ -399,9 +399,24 @@ readback, final records and drain behavior in both worlds.
 On Linux, all 32 controls matched expectations. The CLI recorded 4/4 planned
 schedules, 52 trials, 104 operations and 172 attributed receipts. The receiver,
 correlation and protected projection rows were complete in the four example
-scenarios. The ingress and opposite-response rows remain incomplete. Changing
+scenarios as reported by the then-current checker. The receiver label overstated
+coverage: a gap-only bypass control cannot verify receiver completeness. The
+ingress and opposite-response rows also remain incomplete. Changing
 an ingress observation alone did not satisfy the currently required
 receiver-authority code; changing a projection outside the protected view
 did not produce paired evidence. These negative results are not counted as
 calibration. The overall report remains inconclusive, with zero subject
 violations.
+
+## Fail-closed sink coverage
+
+An expected missing-observation control can pass its test by detecting the
+gap, but it cannot establish complete receiver coverage. The current protocol
+does not carry an independently verifiable, sink-specific bypass capability.
+Accordingly this development build marks all declared effect surfaces as
+incomplete. This is an interim restriction, not completion of the independent
+readback gate. No overall clean verdict is available for a suite with these
+sinks until that gate can actually be satisfied. Direct independently observed
+violations still report as violations. The 32 shipped synthetic controls
+continue to pass their expectations and the ordinary demo still executes the
+same observable work.
