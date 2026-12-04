@@ -7,6 +7,11 @@ on:
         description: Exact candidate tarball SHA-256 (optional)
         type: string
         required: false
+      measure_default_demo:
+        description: Measure the default demo under its existing time budget
+        type: boolean
+        default: false
+        required: false
 
 permissions:
   contents: read
@@ -51,3 +56,7 @@ jobs:
         env:
           TENANT_ROULETTE_EXPECT_SHA256: ${{ inputs.expected_sha256 }}
         run: node scripts/consumer-check.mjs
+      - name: Measure the default local fixture demo
+        if: ${{ inputs.measure_default_demo }}
+        timeout-minutes: 3
+        run: node bench/cli-demo.mjs --default
