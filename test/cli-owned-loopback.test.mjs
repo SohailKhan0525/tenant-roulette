@@ -1,3 +1,4 @@
+import {isDeepStrictEqual} from 'node:util';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
@@ -388,4 +389,47 @@ test('copied store action requires the confirmed attempt, original slot and full
     }finally{await healthy.close();}
     assert.equal(await a.compareStoreAction(t),true);
   }finally{await a.close();}
+});
+
+test('settled own writes distinguish a copied authority discrepancy from the genuine receiver record',async()=>{
+  const {classify}=await import('../dist/observations.js');
+  const entry=await verifyEntry(ownedEntry),identity=await verifyOwnedSource();
+  const ids=['alpha','beta'],calibrationId='http-first-healthy';
+  const {scenario,definitionDigest}=describeTrial(suite(),'http-first',ids,calibrationId);
+  const world=scenario.worlds.baseline,signal=AbortSignal.timeout(15000);
+  const listener=await allocateWrites(scenario,world,signal,true);
+  try{
+    const run=makeIsolatedTrialRunner(entry.path,3,identity.digest,listener.inspect,
+      {id:listener.grant.attempt,entryDigest:entry.entryDigest,ownedWrite:listener.grant});
+    const trial=await run({scenarioId:scenario.id,operationIds:ids,calibrationId,world:'baseline',definitionDigest,
+      expectedSetup:describeSetup(scenario,world),expectedAdapter:scenario.sinks[0].adapter,
+      limits:resolveLimits({lateObservationMs:0}),schedule:{strategy:'seeded',seed:3}},signal);
+    assert.equal(confirmedDrainRead(trial)?.attempt,listener.grant.attempt);
+    assert.equal(listener.qualify(trial).status,'no-violation-observed');
+    assert.equal(takeListenerObservation(trial),'two-overlapping-own-writes');
+    assert.equal(trial.settled,2);
+    assert.equal(trial.dispose,'verified');
+    assert.deepEqual(trial.final.sinkState.store.records.map(r=>[r.owner.actorId,r.data]),[['alpha','fixed'],['beta','fixed']]);
+    const classifyEvents=events=>classify(scenario,events,trial.ingress,scenario.sinks[0].adapter.id);
+    assert.deepEqual(classifyEvents(trial.events),[]);
+    const original=trial.events.find(e=>e.op.id==='alpha' && e.effect.stage==='attempted');
+    const beta=trial.events.find(e=>e.op.id==='beta' && e.effect.stage==='attempted');
+    assert.equal(original.effect.authority.kind,'known');
+    assert.equal(beta.effect.authority.kind,'known');
+    assert.notDeepEqual(original.effect.authority.principal,beta.effect.authority.principal);
+    const copy={...original.effect,authority:{...original.effect.authority,principal:beta.effect.authority.principal}};
+    const diagnosticEvents=trial.events.map(e=>e===original?{...e,effect:copy}:e);
+    const diagnoses=classifyEvents(diagnosticEvents);
+    const matches=f=>f.code==='EFFECT_AUTHORITY_MISMATCH' && f.violation && f.operationId==='alpha' &&
+      f.sinkId==='store' && f.expectedActorId==='alpha' && f.observedActorId==='beta' &&
+      f.effect!==undefined && isDeepStrictEqual(f.effect,copy);
+    const linked=diagnoses.filter(matches);
+    assert.equal(linked.length,1);
+    assert.ok(!classifyEvents(trial.events.filter(e=>e!==original)).some(matches));
+    assert.ok(!matches({...linked[0],code:'FORBIDDEN_EFFECT'}));
+    assert.ok(!matches({...linked[0],operationId:'beta'}));
+    assert.ok(!matches({...linked[0],effect:undefined}));
+    assert.deepEqual(classifyEvents(trial.events),[]);
+    assert.equal(listener.qualify(trial).status,'no-violation-observed');
+  }finally{await listener.close();}
 });

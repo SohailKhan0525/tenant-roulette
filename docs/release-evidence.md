@@ -1130,3 +1130,9 @@ final rows and seals. No actual unauthorized action is attempted.
 This verifies one observer diagnostic under the stated fixture
 conditions. Store-effect coverage remains incomplete, and the aggregate
 result remains inconclusive.
+
+The receiver-authority diagnostic has a separate test-only check. It first
+verifies both ordinary authorized writes, then substitutes an inert
+fixture identity on one copied receipt solely for classification. It
+accepts only the linked operation and receipt, and does not establish
+ingress coverage or any application's real authorization behavior.
