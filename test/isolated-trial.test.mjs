@@ -223,3 +223,31 @@ test(`the owned worker disposes and exits with the final acknowledgment: ${final
   }
 });
 }
+
+test('owned direct workers are reaped after watchdog timeout and caller cancellation', {timeout:10_000},async t=>{
+  const {readFileSync}=await import('node:fs');
+  for(const cancellation of [false,true]){
+    const {dir,path}=files(t,'');
+    const marker=join(dir,'owned-worker-pid');
+    writeFileSync(path,`
+      import {writeFileSync} from 'node:fs';
+      writeFileSync(${JSON.stringify(marker)},String(process.pid));
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,15_000);
+      export default ()=>({});
+    `);
+    const controller=new AbortController();
+    const limits=resolveLimits({trialTimeoutMs:2200,suiteTimeoutMs:3200,drainTimeoutMs:100,
+      disposeTimeoutMs:100,lateObservationMs:0});
+    const result=makeIsolatedTrialRunner(path,1)({...request,limits},controller.signal);
+    try{
+      for(let i=0;i<100&&!existsSync(marker);i++) await delay(15);
+      assert.equal(existsSync(marker),true,'the owned worker must actually start');
+      const pid=Number(readFileSync(marker,'utf8'));
+      assert.ok(Number.isSafeInteger(pid)&&pid>0&&pid!==process.pid);
+      if(cancellation) controller.abort();
+      assert.equal((await result).status,cancellation?'cancelled':'inconclusive');
+      // Signal 0 only checks whether this test's own direct child still exists.
+      assert.throws(()=>process.kill(pid,0),{code:'ESRCH'});
+    }finally{controller.abort(); await result;}
+  }
+});

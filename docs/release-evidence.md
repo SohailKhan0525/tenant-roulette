@@ -4,9 +4,9 @@
 
 | Requirement | State | Evidence |
 |---|---|---|
-| Current Linux tests | passed | 74/74 on Node 22.23.5, 24.22.3, and 26.14.0 x64. |
-| Current Windows/macOS and exact 1.0 matrix | pending | The nine-job run below verified an older development build only. |
-| Packed consumer | passed on Linux | Exact digest matched; 86 files; offline install with scripts off; ESM, CJS dynamic import, types, schemas, CLI and installed example checked. |
+| Current Linux tests | passed | 76/76 on Node 24.22.3 x64 after adding two tests; the prior 74-test source also ran on Node 22.23.5 and 26.14.0. |
+| Cross-platform development matrix | passed with one documented Windows skip | Run #4 verified all nine combinations for the packed source. The exact 1.0 matrix remains pending. |
+| Packed consumer | passed for development | All nine jobs produced the same 86-file archive and installed it offline with scripts off. ESM, CJS dynamic import, types, schemas, CLI and example passed. |
 | Fresh supervised process per trial | passed on Linux | Fresh state, source mismatch, watchdog and cancellation tested. |
 | Owner-approved substitute for historical comparison | passed on Linux | Independent synthetic control, calibration, witness replay and retained observations. No historical exploit attempted. |
 | Positive checkpoints before drain and disposal | passed on Linux | The worker waits until the supervisor validates and acknowledges each checkpoint before resuming. |
@@ -29,6 +29,8 @@ This was a dev artifact, not the release artifact. The Windows tarballs shared o
 Run [#3](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47186372303), commit `5fdf39664b2810a5fb778df00d1c5fc35c5e4233`: all 61 tests and packed consumer checks passed in all nine jobs. Each runner packed byte-identical dev.2 archives, verified by npm's matching SHA-512 integrity. The matching locally packed archive has SHA-256 `c4cb14554f9b2e1e6b9608425c91cba525b46bcd814fb2c2dffc8da511b46778`. This verifies reproducibility for the tested development commit, not 1.0.
 
 The consumer check can also accept the exact candidate: `node scripts/consumer-check.mjs --tarball ./package.tgz --sha256 <64-lowercase-hex>`. This path checks the digest, inspects the file without scripts or network and installs that same verified copy. On Linux, the matching dev archive passed and an incorrect digest was rejected before installation.
+
+Run [#4](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47305294027), commit `f0f5b3587d7ec290e0aabda546d6196d6ce48844`, passed all nine jobs. Linux x64 and macOS arm64 passed 74 tests each; Windows x64 passed 73 per job with one intentional skip for POSIX `SIGTERM`. Versions were Node 22.23.5, 24.23.0, and 26.14.0 on each platform. Every job built and installed the identical 86-file development archive with SHA-256 `f36e5e7c8bd336fcace7919b583089e2612721702b662e6e9b384df6edc130b7`. The identical observed digest does not establish a final release or Windows descendant-process cleanup.
 
 ## Checkpoint retention and measured benchmarks
 
@@ -65,4 +67,20 @@ A separate test verifies 100 owned loopback sockets close and their state dispos
 
 A separate Codex Cloud run found that a pending filesystem read could keep the trial worker alive when the supervisor withheld its last acknowledgment. The worker now uses a closable pipe reader. Local regression coverage includes accepted, absent, incorrect and closed-pipe acknowledgments, and signal cancellation on Linux. The POSIX signal case is intentionally skipped on Windows; it does not establish Windows cancellation or process-tree behavior.
 
-With a normal `0022` umask, the current exact development archive installed and passed the local consumer checks. Codex Cloud's checkout under `0077` created regular files with mode `0600`, changing the archive digest without changing source bytes. On the earlier development build, packing a private staging copy with normalized regular file permissions reproduced the expected digest. Cross-platform verification of the current archive and an eventual exact 1.0 are still pending.
+With a normal `0022` umask, the current exact development archive installed and passed the local consumer checks. Codex Cloud's checkout under `0077` created regular files with mode `0600`, changing the archive digest without changing source bytes. On the earlier development build, packing a private staging copy with normalized regular file permissions reproduced the expected digest. Run #4 later reproduced this development archive across all nine jobs. The exact 1.0 artifact has not been verified.
+
+## Additional release checks
+
+Two new checks execute the actual CLI and trial supervisor. The first verifies that
+the package reaps its own direct child after timeout and caller cancellation.
+The second generates a report with an embedded witness and inspects command output,
+written artifacts and the explanation for fixture-private strings and local paths.
+Neither test establishes Windows descendant-process containment or guarantees
+that structured evidence can never disclose information.
+
+The public npm registry returned not found for both
+`@unhinged-labs/tenant-roulette` and `@unhinged-labs-tools/tenant-roulette`.
+That is not a grant to either scope; verify ownership and publish permissions
+without exposing credentials before any approved release.
+- Package version remains `0.0.0-dev.2`.
+- No publish, staged publish, public repository or announcement was made.
