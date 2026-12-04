@@ -61,12 +61,21 @@ async function run(): Promise<unknown> {
   if(entryAfterLoad.path!==entry.path||entryAfterLoad.entryDigest!==entry.entryDigest)
     throw new TenantRouletteError('REPLAY_MISMATCH','Suite entry changed during initialization.');
   const identity=await identifySources(checked);
-  if(markerControl!==undefined && (typeof inspector!=='function' || typeof markerControl!=='string' ||
-      !checked.calibrations.some(c=>c.id===markerControl && c.kind==='sink-bypass' && c.surfaceIds.length===1 &&
-        c.surfaceIds[0]==='effect:notes')))
+  const markers:unknown[]=markerControl===undefined?[]:Array.isArray(markerControl)?markerControl:[markerControl];
+  if(markerControl!==undefined && (typeof inspector!=='function' || markers.length<1 || markers.length>2))
     throw new TenantRouletteError('INVALID_SUITE','Invalid notes marker calibration declaration.');
+  const markerIds:string[]=[];
+  const markerScenarios=new Set<string>();
+  for(const id of markers){
+    const control=checked.calibrations.find(c=>c.id===id && c.kind==='sink-bypass' &&
+      c.surfaceIds.length===1 && c.surfaceIds[0]==='effect:notes');
+    if(typeof id!=='string'||!control||markerScenarios.has(control.scenarioId))
+      throw new TenantRouletteError('INVALID_SUITE','Invalid notes marker calibration declaration.');
+    markerScenarios.add(control.scenarioId);
+    markerIds.push(id);
+  }
   const seed=witness?.seed??options.seed??1;
-  const runner=inspector!==undefined?inspectedNotesRunner(entry,seed,checked,identity,inspector,markerControl):makeIsolatedTrialRunner(entry.path,witness?.seed??options.seed??1,
+  const runner=inspector!==undefined?inspectedNotesRunner(entry,seed,checked,identity,inspector,markerIds):makeIsolatedTrialRunner(entry.path,witness?.seed??options.seed??1,
     identity.verified?identity.digest:undefined);
   const report:IsolationReport=witness
     ?await api.replayWithTrialExecutor(checked,witness,options,runner)

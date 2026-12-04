@@ -26,14 +26,18 @@ function extraAttempt(scenario,late){
   };
 }
 
-export default function effectSuite(context){
-  const suite=markerSuite(context),scenario=suite.scenarios[0];
-  suite.sourceFiles.push('test/support/sqlite-effect-controls.mjs');
+export function addEffectControls(suite,scenario,prefix){
   for(const [kind,codes] of [['healthy',[]],['unauthorized-effect',['FORBIDDEN_EFFECT']],
     ['late-effect',['LATE_EFFECT','FORBIDDEN_EFFECT']]]){
-    suite.calibrations.push({id:'notes-'+kind,scenarioId:scenario.id,kind,surfaceIds:['effect:notes'],
+    suite.calibrations.push({id:prefix+kind,scenarioId:scenario.id,kind,surfaceIds:['effect:notes'],
       acceptableVerdicts:[codes.length?'violation':'no-violation-observed'],requiredFindingCodes:codes,
       createFixture:codes.length?extraAttempt(scenario,kind==='late-effect'):scenario.createFixture});
   }
+}
+
+export default function effectSuite(context){
+  const suite=markerSuite(context);
+  suite.sourceFiles.push('test/support/sqlite-effect-controls.mjs');
+  addEffectControls(suite,suite.scenarios[0],'notes-');
   return suite;
 }

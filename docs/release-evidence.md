@@ -1,12 +1,12 @@
 # tenant-roulette: development verification
 
-**Development only; not 1.0 or release ready.** Version 0.0.0-dev.2. The current Linux smoke archive has SHA-256 `fc7ecb185b94492d35ab1c556f39ab11c7ca74923b877c8499379f0fcd97ea0d`.
+**Development only; not 1.0 or release ready.** Version 0.0.0-dev.2. An earlier Linux smoke archive has SHA-256 `fc7ecb185b94492d35ab1c556f39ab11c7ca74923b877c8499379f0fcd97ea0d`.
 
 | Requirement | State | Evidence |
 |---|---|---|
-| Current Linux tests | passed | 84/84 on Node 24.22.3 x64, including the post-checkpoint log-limit case. |
-| Cross-platform development matrix | current archive pending | Run #6 verified its earlier development archive. Run #7 caught a macOS diagnostic discrepancy in the next revision. |
-| Packed consumer | passed for development | The current exact 86-file archive installed offline on Linux. ESM, CJS dynamic import, types, schemas, CLI and example passed. |
+| Earlier Linux tests | passed | 84/84 on Node 24.22.3 x64, including the post-checkpoint log-limit case. |
+| Cross-platform development matrix | passed for tested development source | Run #18 passed all nine development jobs. The exact 1.0 candidate remains unbuilt. |
+| Packed consumer | passed for development | The earlier exact 86-file archive installed offline on Linux. ESM, CJS dynamic import, types, schemas, CLI and example passed. |
 | Fresh supervised process per trial | passed on Linux | Fresh state, source mismatch, watchdog and cancellation tested. |
 | Owner-approved substitute for historical comparison | passed on Linux | Independent synthetic control, calibration, witness replay and retained observations. No historical exploit attempted. |
 | Positive checkpoints before drain and disposal | passed on Linux | The worker waits until the supervisor validates and acknowledges each checkpoint before resuming. |
@@ -601,3 +601,18 @@ The verified Linux case marked `alpha-view/effect:notes` complete, leaving the
 other direction and ingress, correlation and response rows incomplete.
 The installed CLI therefore still reports overall inconclusive. No production
 coverage or historical-vulnerability reproduction is claimed.
+
+
+[Run #18](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47338707122)
+passed all nine jobs at commit `0f0bf1675433828f2c8d7f74391623a0dfd76e30`,
+including installation and smoke checks of the 93-file development archive
+with SHA-256 `a8ecbebd9d3a498f7a38d4d203c8f9601539c8e2a5784c9960c88bdc5f733019`.
+It did not repeat the timed default demo; those measurements are from run #17.
+
+A fresh local run verified both `alpha-view/effect:notes` and
+`beta-view/effect:notes` with distinct controls. Omitting any of beta's four
+controls, or withholding its marker designation while leaving alpha's intact,
+keeps beta incomplete. Across both directions, ingress, correlation and
+protected-response coverage remain incomplete, and the CLI still returns
+inconclusive. The development test suite passed 101/101 on Linux x64 and
+Node 24.22.3. This is controlled fixture evidence, not a production claim.

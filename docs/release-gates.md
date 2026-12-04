@@ -7,20 +7,20 @@ The tested development archive is not a proposed registry artifact. Use
 | Gate | What has been verified | What remains before 1.0 |
 | --- | --- | --- |
 | Protocol, API, schemas | Direct-call and owned loopback fixtures, typed SDK, CLI, and closed data schema tests. | Review the precise contract against the full profile, including interrupted-run evidence and coverage. |
-| Calibration and observer effects | Built-in synthetic controls and matched observer-on/off tests; scoped Better Auth and Kanboard runs. | Close per-surface coverage and verify non-vacuity and applicable observer failures against the final build. |
+| Calibration and observer effects | Built-in synthetic controls and matched observer-on/off tests; scoped Better Auth and Kanboard runs. | Close ingress, correlation and protected-response coverage, then verify non-vacuity against the final build. |
 | Historical regression expectation | The owner-approved synthetic replacement exercises the intended defensive reporting property without running the historical reproduction. | Document the substitute outcome explicitly; do not claim the historical pair ran. |
 | Replay and reduction | Synthetic identity, schedule, seed, and replay tests. | Review failure-family preservation across the complete final test corpus. |
 | Process lifecycle and limits | Cross-platform recovery of one owned operation, total deadlines, bounded IPC, and verified Linux exit and port release for both owned workers. | Cross-platform verification of the strengthened deadline test. No arbitrary descendant containment or general sandbox claim. |
 | Resource limits and privacy | Redaction, path, bounded JSON, bounded IPC, and owned loopback tests. | Complete and record the release-limit test matrix, including aggregate caps and lifecycle growth. |
-| Cross-platform build | Run #9 used the same development archive in nine successful jobs. | The exact candidate, not just the development source, must be verified on all supported cells. |
-| Benchmarks | Linux component, matched receiver, and CLI demo samples with completed-work assertions. | Finish the full benchmark checklist and document any revised targets. The default CLI run exhausted its budget on the recorded Linux host. |
+| Cross-platform build | Run #18 verified one exact development archive in all nine jobs. | The exact candidate, not just the development source, must be verified on all supported cells. |
+| Benchmarks | Linux component, matched receiver, and CLI demo samples with completed-work assertions. | Finish the full benchmark checklist and document any revised targets. Run #17 returned bounded reports on all nine jobs; not all planned schedules completed. |
 | Artifacts and types | Two clean identical development packs, per-file digests, offline consumers, TypeScript 5.9.3 and 7.0.2 on Linux. | Run the full checks again for the exact candidate and verify the owner-approved artifact. |
 | Dependencies and documentation | No runtime dependencies; existing license, scope, contributor, security, test and fixture docs. | Complete the dependency and documentation review, changelog, guides, and truthful support policy before release. |
 | Maintained integration | Pinned, unchanged Kanboard, distinct private projects and normal authorized edits; separate state readback. Better Auth scoped checks add independent evidence. | Record known integration limits and do not claim production-wide security or outside maintainer adoption. |
 | Scope and metadata | Private staging is on `SohailKhan0525/tenant-roulette`. | Verify npm scope ownership and authorized publisher, release metadata, and a real private reporting channel. |
 | Publication | No tag, staged publication, npm write, or public GitHub visibility change. | Present exact package name, 1.0.0 version, source commit and archive SHA-256 for owner approval after the engineering gates. |
 
-## Default CLI budget observation
+## Earlier default CLI budget observation
 
 Using the development source from `44164eba849afb1251343ed8607120ee39eff7bf`,
 Linux x64 and Node 24.22.3:

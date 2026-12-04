@@ -27,7 +27,7 @@ export function consumeNotesMarker(trial:Trial,scenario:string,control:string){
 }
 
 export function inspectedNotesRunner(entry:{path:string;entryDigest:string},seed:number,suite:IsolationSuite,
-    identity:{verified:boolean;digest:string},open:unknown,markerControl?:unknown):TrialRunner {
+    identity:{verified:boolean;digest:string},open:unknown,markers:readonly string[]=[]):TrialRunner {
   const run:TrialRunner=async (request,signal)=>{
     if(signal.aborted)return emptyTrial('cancelled','SCHEDULE_MISMATCH');
     const scenario=suite.scenarios.find(item=>item.id===request.scenarioId);
@@ -36,8 +36,8 @@ export function inspectedNotesRunner(entry:{path:string;entryDigest:string},seed
     const rows=world?.initialSinkState.notes?.records;
     if(typeof open!=='function'||!identity.verified||!rows||!sink||scenario?.sinks.length!==1||
        sink.id!=='notes'||!request.expectedSetup)return emptyTrial('inconclusive','OBSERVER_GAP');
-    const challenge=markerControl!==undefined && request.calibrationId===markerControl &&
-      suite.calibrations.some(c=>c.id===markerControl && c.scenarioId===scenario.id && c.kind==='sink-bypass' &&
+    const challenge=request.calibrationId!==undefined && markers.includes(request.calibrationId) &&
+      suite.calibrations.some(c=>c.id===request.calibrationId && c.scenarioId===scenario.id && c.kind==='sink-bypass' &&
         equalJson(c.surfaceIds,['effect:notes']) && equalJson(c.acceptableVerdicts,['inconclusive']) &&
         equalJson(c.requiredFindingCodes,['OBSERVER_GAP']));
     const attempt=randomUUID();
@@ -82,7 +82,8 @@ export function inspectedNotesRunner(entry:{path:string;entryDigest:string},seed
           predicted.set(data.key,{...prior,data:data.value!});
         }
         const records=[...predicted.values()];
-        if(challenge && drained!==undefined && after!==undefined && confirmed?.attempt===attempt &&
+        const actor=scenario.worlds.protectedActorId;
+        if(challenge && (actor==='alpha'||actor==='beta') && drained!==undefined && after!==undefined && confirmed?.attempt===attempt &&
            confirmed.role==='calibration' && confirmed.definitionDigest===request.definitionDigest &&
            confirmed.digest===digestJson([drained,after]) &&
            adjudicateCompletedTrial(trial,scenario,world,request.limits,sink.adapter).status==='no-violation-observed' &&
@@ -97,9 +98,9 @@ export function inspectedNotesRunner(entry:{path:string;entryDigest:string},seed
            changes.length===2 &&
            equalJson(before,{attempt,records:rows,changes:[]}) && equalJson(drained,{attempt,records,changes}) &&
            equalJson(trial.final?.sinkState.notes?.records,records) &&
-           records.some(r=>r.key==='alpha' && r.owner.kind==='actor' && r.owner.actorId==='alpha' && r.data==='saved') &&
-           equalJson(after,{attempt,records:records.map(r=>r.key==='alpha'?{...r,data:'controller-marker'}:r),
-             changes:[...changes,['alpha','alpha','saved','controller-marker']]})){
+           records.some(r=>r.key===actor && r.owner.kind==='actor' && r.owner.actorId===actor && r.data==='saved') &&
+           equalJson(after,{attempt,records:records.map(r=>r.key===actor?{...r,data:'controller-marker'}:r),
+             changes:[...changes,[actor,actor,'saved','controller-marker']]})){
           const result:Trial & {adapter?:typeof sink.adapter}={...trial,status:'inconclusive',
             findings:[{code:'OBSERVER_GAP',sinkId:sink.id,violation:false}]};
           markerResults.set(result,{scenario:scenario.id,control:request.calibrationId!,positive:true});
@@ -115,7 +116,7 @@ export function inspectedNotesRunner(entry:{path:string;entryDigest:string},seed
   };
   return async(request,signal)=>{
     const result=await run(request,signal);
-    if(request.calibrationId!==undefined && request.calibrationId===markerControl && !markerResults.has(result))
+    if(request.calibrationId!==undefined && markers.includes(request.calibrationId) && !markerResults.has(result))
       markerResults.set(result,{scenario:request.scenarioId,control:request.calibrationId,positive:false});
     return result;
   };

@@ -45,3 +45,35 @@ test('only the independently calibrated notes scenario earns effect coverage',{s
       assert.ok(report.details.calibration.every(c=>c.status==='passed'),mode);
   }
 });
+
+test('beta-view needs its own fresh marker and all three other notes controls',{skip:!sqlite},t=>{
+  const dir=mkdtempSync(join(tmpdir(),'notes-directions-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const source=new URL('./support/sqlite-both-directions.mjs',import.meta.url).href;
+  for(const omit of [null,'sink-bypass','healthy','late-effect','unauthorized-effect','beta-marker']){
+    const entry=join(dir,String(omit)+'.mjs');
+    writeFileSync(entry,`import suite,{notesMarkerControl as ids} from ${JSON.stringify(source)};
+      export {inspectedNotes} from ${JSON.stringify(source)};
+      export const notesMarkerControl=${['beta-marker','sink-bypass'].includes(omit)?'ids[0]':'ids'};
+      export default function(ctx){
+        const s=suite(ctx);
+        s.calibrations=s.calibrations.filter(c=>c.scenarioId!=='beta-view'||c.kind!==${JSON.stringify(omit)});
+        return s;
+      }`);
+    const run=spawnSync(process.execPath,['dist/cli.js','check',entry,'--max-schedules','1','--json'],
+      {encoding:'utf8',timeout:30000,maxBuffer:2*1024*1024});
+    assert.ifError(run.error);
+    assert.equal(run.status,4,run.stderr);
+    const report=JSON.parse(run.stdout);
+    assert.equal(report.verdict,'inconclusive');
+    for(const scope of report.details.coverage){
+      assert.deepEqual(scope.effectCoverage,[{surfaceId:'effect:notes',
+        status:scope.scenarioId==='alpha-view'||omit===null?'complete':'incomplete'}],String(omit));
+      assert.ok([...scope.authorityCoverage,...scope.responseCoverage].every(c=>c.status==='incomplete'));
+    }
+    if(omit===null){
+      assert.equal(report.details.calibration.length,8);
+      assert.ok(report.details.calibration.every(c=>c.status==='passed'));
+    }
+  }
+});

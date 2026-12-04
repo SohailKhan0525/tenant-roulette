@@ -8,8 +8,9 @@ import suite,{allocateNotes} from '../../fixtures/sqlite-notes/inspected.mjs';
 export const caseId='controller-cell';
 export const notesMarkerControl=caseId;
 export function inspectedNotes(id,rows,calibrationId){
-  const reader=allocateNotes(id,rows,calibrationId===caseId);
-  if(calibrationId!==caseId)return reader;
+  const actor=calibrationId===caseId?'alpha':calibrationId==='beta-controller-cell'?'beta':undefined;
+  const reader=allocateNotes(id,rows,actor!==undefined);
+  if(!actor)return reader;
   const path=join(tmpdir(),'owned-notes-'+id,'notes.db');
   let writer;
   try {
@@ -18,9 +19,9 @@ export function inspectedNotes(id,rows,calibrationId){
     function mark(){
       if(marked)throw Error('Marker already applied');
       marked=true;
-      const changed=writer.prepare(`UPDATE notes SET body=? WHERE id='alpha' AND owner='alpha' AND body=?
+      const changed=writer.prepare(`UPDATE notes SET body=? WHERE id=? AND owner=? AND body=?
         AND EXISTS(SELECT 1 FROM allocation WHERE id=? AND disposed=0)`)
-        .run(JSON.stringify('controller-marker'),JSON.stringify('saved'),id);
+        .run(JSON.stringify('controller-marker'),actor,actor,JSON.stringify('saved'),id);
       if(changed.changes!==1)throw Error('Marker outside expected state');
     }
     return {mark,inspect:reader.read,read:reader.read,close(){try{writer.close();}finally{reader.close();}}};
