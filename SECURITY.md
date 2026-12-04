@@ -4,7 +4,7 @@ Tenant Roulette is not a production scanner, an isolation control, or a sandbox.
 
 ## Reporting
 
-For an issue in Tenant Roulette that could affect users’ security or privacy, use **Report a vulnerability** under the repository’s **Security** tab if private vulnerability reporting is enabled. If it is unavailable, use a maintainer-provided private contact channel. Do not post sensitive details in a public issue, pull request, or discussion. Report an issue in a different project to the maintainer of that project through its own disclosure process.
+For an issue in Tenant Roulette that could affect users’ security or privacy, open the repository’s [Security Advisories page](https://github.com/SohailKhan0525/tenant-roulette/security/advisories) and select **Report a vulnerability** to send a private report. If you do not see the button, sign in to GitHub before opening the page. Do not post sensitive details in a public issue, pull request, or discussion. Report an issue in a different project to the maintainer of that project through its own disclosure process.
 
 Provide the affected package version and commit, Node and OS versions, what boundary is affected, and what you expected the package to report. Use a minimal safe description and sanitized evidence. Do not include real tenant records, authentication material, production addresses, or raw reports that may contain sensitive values.
 
