@@ -187,7 +187,7 @@ export async function runTrial(scenario:ScenarioSpec, world:World, limits:RunLim
     }
     await retain('before-dispose',result.findings);
     if(observationWindow && result.final && result.drain==='verified' && !result.findings.length){
-      const ms=Math.min(200,timeLeft()-limits.disposeTimeoutMs);
+      const ms=Math.min(1000,timeLeft()-limits.disposeTimeoutMs);
       const end=performance.now()+ms;
       try {
         await bound(observationWindow.open,ms,trialSignal);

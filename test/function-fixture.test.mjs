@@ -124,3 +124,25 @@ test('a shared record is readable only by a registered actor and an explicit rea
   assert.equal(memory.state.readInitialState().sinkState.memory.records.find(r=>r.key==='row-shared').data,'public text');
   await memory.state.dispose();
 });
+
+test('both direct handlers enter before either owned write settles',{timeout:10_000},async()=>{
+  const both=Promise.withResolvers(),entered=new Set();
+  const store=memory();
+  const fixture=createFunctionFixture({adapter,state:store.state,
+    ingress:req=>({...authority,principal:req.actorId==='a'?a:b}),
+    handlers:{async run(req,ctx){
+      entered.add(req.actorId);
+      if(entered.size===2)both.resolve();
+      await both.promise;
+      return store.access({action:'write',recordKey:'row-'+req.actorId,receiverBinding:req.bindingKey,
+        principal:req.actorId==='a'?a:b,data:'saved',ticket:ctx.ticket});
+    }}});
+  const signal=AbortSignal.timeout(5000);
+  try{
+    const results=await Promise.all(['a','b'].map(actorId=>fixture.invoke({...invocation,actorId,
+      operationId:'run-'+actorId,bindingKey:'binding-'+actorId},{signal,ticket:{},recordIngress(){}})));
+    assert.ok(results.every(r=>r.kind==='allowed'));
+    const drained=await fixture.drain(signal);
+    assert.deepEqual(drained.finalState.sinkState.memory.records.map(r=>r.data),['saved','saved']);
+  }finally{await fixture.dispose();}
+});

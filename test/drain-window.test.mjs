@@ -21,7 +21,7 @@ test('supervisor observes a settled, drained worker before its disposal',async t
     expectedSetup:describeSetup(scenario,scenario.worlds.baseline),expectedAdapter:scenario.sinks[0].adapter,
     limits:resolveLimits({lateObservationMs:0}),schedule:{strategy:'sequential',seed:1}};
   let previous;
-  for(const mode of ['intact','foreign','malformed','expired','terminal-epipe','cancelled','disabled']){
+  for(const mode of ['intact','slow-valid','slow-expired','foreign','malformed','expired','terminal-epipe','cancelled','disabled']){
     const dir=mkdtempSync(join(tmpdir(),'owned-drain-')), log=join(dir,'order'), entry=join(dir,'suite.mjs');
     writeFileSync(log,'');
     const fd=openSync(log,'r');
@@ -59,7 +59,14 @@ test('supervisor observes a settled, drained worker before its disposal',async t
           });
         }
         if(mode==='cancelled') controller.abort();
-        if(mode==='expired') await delay(300,undefined,{signal});
+        if(mode==='slow-valid'||mode==='slow-expired'){
+          const duration=mode==='slow-valid'?464:800;
+          const start=performance.now();
+          // Model a synchronous database call during which the parent timer cannot fire.
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,duration);
+          assert.ok(performance.now()-start>=duration-1);
+        }
+        if(mode==='expired') await delay(1100,undefined,{signal});
         return {attempt:mode==='foreign'?previous:binding.attempt,digest:mode==='malformed'?'bad':digest};
       };
       const trial=await makeIsolatedTrialRunner(entry,1,source.digest,mode==='disabled'?undefined:read)(request,controller.signal);
@@ -69,7 +76,7 @@ test('supervisor observes a settled, drained worker before its disposal',async t
       assert.equal(readFileSync(log,'utf8'),'alpha beta drained disposed',mode);
       assert.equal(trial.status,mode==='cancelled'?'cancelled':'no-violation-observed',mode);
       const result=confirmedDrainRead(trial);
-      if(mode==='intact'){
+      if(mode==='intact'||mode==='slow-valid'){
         assert.equal(result.digest,digest);
         assert.equal(result.definitionDigest,definitionDigest);
         assert.equal(result.sourceDigest,source.digest);

@@ -94,3 +94,13 @@ During suite execution, pending mandatory rows stay charged until their actual
 rows enter the report. A statically compatible budget can therefore return
 `inconclusive` with `LIMIT_REACHED` and zero trial callbacks when the report
 envelope and emergency reserve leave no ordinary capacity.
+
+For an opted-in independent database inspection after drain, the supervisor
+allows up to 750 ms for the reader and the worker allows up to 1,000 ms for
+the handshake. Both cutoffs preserve the remaining disposal reserve. The prior
+150 ms reader cutoff declined a measured 464 ms synchronous marked read on a
+Windows Node 24 CI runner. The new maxima add 600 ms of reader allowance and
+800 ms of worker wait per opted-in trial; those intervals overlap. A synchronous
+reader can block its own event loop past the cutoff. Its late result earns no
+attestation. Scheduling delays can still exhaust either window. Ordinary trials
+without an inspector skip the handshake.

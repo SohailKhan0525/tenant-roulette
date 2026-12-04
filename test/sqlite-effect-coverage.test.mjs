@@ -35,7 +35,9 @@ test('only the independently calibrated notes scenario earns effect coverage',{s
       {encoding:'utf8',timeout:125_000,maxBuffer:2*1024*1024});
     assert.ifError(run.error);
     assert.equal(run.status,4,run.stderr);
-    const report=JSON.parse(run.stdout),[alpha,beta]=report.details.coverage;
+    const report=JSON.parse(run.stdout);
+    assert.ok(report.details,'Expected full CLI report for '+mode+'; status='+report.verdict+' code='+report.code);
+    const [alpha,beta]=report.details.coverage;
     assert.equal(report.verdict,'inconclusive');
     assert.equal(report.summary.calibrationPassed,false);
     assert.deepEqual(alpha.effectCoverage,[{surfaceId:'effect:notes',status:mode==='complete'?'complete':'incomplete'}],mode);
@@ -75,7 +77,7 @@ test('beta-view needs its own fresh marker and all three other notes controls',{
             // Persist only after the optional handshake and real reader cleanup.
             const span=end===undefined?null:end-start;
             try{writeFileSync(${JSON.stringify(trace)}+index,JSON.stringify({phase,
-              span:span===null?'unavailable':span>=150?'at-least-150ms':'under-150ms'}));}
+              span:span===null?'unavailable':span>=750?'at-least-750ms':span>=150?'150-to-750ms':'under-150ms'}));}
             catch{/* A diagnostic write cannot affect calibration. */}
           }};
       }
@@ -91,6 +93,7 @@ test('beta-view needs its own fresh marker and all three other notes controls',{
     assert.equal(run.status,4,run.stderr);
     const report=JSON.parse(run.stdout);
     assert.equal(report.verdict,'inconclusive');
+    assert.ok(report.details,'Expected full CLI report for '+omit+'; status='+report.verdict+' code='+report.code);
     for(const scope of report.details.coverage){
       const controls=report.details.calibration.filter(c=>c.scenarioId===scope.scenarioId).map(c=>({
         id:c.caseId,status:c.status,codes:c.actualCodes,trials:report.details.trials.filter(t=>c.trialIds.includes(t.id))

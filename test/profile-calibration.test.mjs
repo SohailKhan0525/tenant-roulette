@@ -147,3 +147,23 @@ test('ticket diagnostics alone cannot qualify an adapter correlation surface',as
     assert.equal(report.verdict,'inconclusive');
   }
 });
+
+test('sequential receiver controls cannot certify a declared ingress surface',async()=>{
+  const {default:makeSuite}=await import('../examples/calibration-suite.mjs');
+  const suite=makeSuite();
+  suite.calibrations=suite.calibrations.filter(c=>['healthy','wrong-authority'].includes(c.kind));
+  for(const s of suite.scenarios){
+    s.operations[1].requires=[s.operations[0].id];
+    const adapter=s.sinks[0].adapter.id;
+    const wrong=suite.calibrations.find(c=>c.scenarioId===s.id && c.kind==='wrong-authority');
+    // Only the declaration changes. This control still alters a copied receiver observation.
+    wrong.surfaceIds=['ingress:'+adapter];
+  }
+  const report=await runIsolationSuite(suite,options);
+  assert.ok(report.details.calibration.every(c=>c.status==='passed'));
+  for(const scope of report.details.coverage){
+    assert.equal(scope.authorityCoverage.length,2);
+    assert.ok(scope.authorityCoverage.every(c=>c.status==='incomplete'));
+  }
+  assert.equal(report.verdict,'inconclusive');
+});

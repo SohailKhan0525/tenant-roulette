@@ -170,10 +170,13 @@ test('drain does not report clean when a handler rejects after the response', as
 
 test('overlapping requests retain their own operation tickets', async t => {
   const seen = [];
+  const both=Promise.withResolvers();
   const { target, context } = await fixture(t, {
     route: operation => ({ ...defaultRoute(), path: '/' + operation.operationId }),
-    handler(request, response, operationContext) {
+    async handler(request, response, operationContext) {
       seen.push([request.url, operationContext.ticket]);
+      if(seen.length===2)both.resolve();
+      await both.promise;
       response.end(JSON.stringify(request.url));
     },
   });

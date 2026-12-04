@@ -298,6 +298,7 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
       else child.kill('SIGTERM');
       grace=setTimeout(()=>kill(cancelling()),Math.min(request.limits.disposeTimeoutMs,300));
     };
+    const readCutoff=performance.now()+request.limits.trialTimeoutMs-request.limits.disposeTimeoutMs;
     const deadline=setTimeout(()=>kill(aborting?cancelling():emptyTrial('inconclusive','SCHEDULE_MISMATCH')),
       request.limits.trialTimeoutMs);
     signal.addEventListener('abort',cancel,{once:true});
@@ -328,7 +329,7 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
           windowSeq=slot;
           const binding=Object.freeze({attempt,role,world:request.world,definitionDigest:request.definitionDigest,
             sourceDigest:inspection.sourceDigest,entryDigest:inspection.entryDigest});
-          const end=performance.now()+150;
+          const end=Math.min(performance.now()+750,readCutoff);
           let answered=false;
           const answer=(value:unknown)=>{
             if(answered)return;
@@ -348,7 +349,9 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
             });
           };
           declineWindow=()=>answer(undefined);
-          observationTimer=setTimeout(declineWindow,150);
+          const remaining=end-performance.now();
+          if(remaining<=0){declineWindow();return;}
+          observationTimer=setTimeout(declineWindow,Math.ceil(remaining));
           void Promise.resolve().then(()=>inspection.reader(binding,observation.signal)).then(answer,()=>answer(undefined));
           return;
         }

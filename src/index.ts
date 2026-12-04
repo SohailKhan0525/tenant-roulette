@@ -329,10 +329,8 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
         status:passed?'passed':a?'failed':'not-run',trialIds:trials.slice(first).map(t=>t.id)});
       pending?.controls.delete(control.id);
     }
-    const covered=(surface:string,kinds:CalibrationKind[])=>({
-      surfaceId:surface,status:kinds.every(k=>calibration.some(c=>c.scenarioId===s.id&&c.kind===k&&
-        c.status==='passed'&&c.surfaceIds.includes(surface)))?'complete' as const:'incomplete' as const});
-    const authorityCoverage=adapter?[covered(`ingress:${adapter.id}`,['healthy','wrong-authority']),
+    // A receiver authority finding cannot establish an ingress calibration.
+    const authorityCoverage=adapter?[{surfaceId:`ingress:${adapter.id}`,status:'incomplete' as const},
       // Rejected receipts retain a diagnosis but not their independently observed binding.
       {surfaceId:`correlation:${adapter.id}`,status:'incomplete' as const}]:[];
     const responseCoverage=s.responseProjections.map(p=>({surfaceId:'response:'+p.operationId,

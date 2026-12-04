@@ -735,3 +735,25 @@ SQLite lock failures across several parallel files. Windows test orchestration
 now limits general file-level concurrency to two. The isolated SQLite files
 remain serialized. No runtime, timeout, assertion, platform or test
 requirement has been removed. This runner change needs fresh Windows evidence.
+
+## Matched ingress and healthy concurrency
+
+A copied receiver-authority diagnostic does not certify ingress, even
+when declared against that surface. A sequential-control regression
+formerly received credit from the declaration alone. Exact ingress and
+correlation coverage remain incomplete. Owned direct and loopback adapter
+tests use explicit barriers to require both authorized handlers to enter
+before either settles; the direct test reads back both saved rows and
+the loopback test checks separate request associations.
+
+## Measured optional read timing
+
+CI #26 passed eight jobs. Windows/Node 24 measured 464 ms for the
+controller's opted-in marked SQLite reader; the former 150 ms acceptance
+limit rejected it. Initial state, drain and disposal still verified.
+The revised parent and worker windows are 750 ms and 1,000 ms,
+respectively, each still bounded by its remaining trial time and disposal
+reservation. Uninspected trials do not wait for this optional step.
+A separate status-only CLI result in the same job has not been attributed
+to this read. Local regression cases verify on-time acceptance and late
+decline; results on a fresh Windows run are required.
