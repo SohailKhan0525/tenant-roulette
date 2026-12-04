@@ -1147,3 +1147,8 @@ confirmed original write but an incomplete drain and no validated final
 state in the trial. Holding one authorized copy until drain retained
 exactly one late receipt, verified drain, and no permission violation.
 These checks do not change the artifact, CLI grading, or store coverage.
+
+The installed supervisor adjudicator preserves these distinctions:
+an omitted copy produces an inconclusive result with `DRAIN_INCOMPLETE`
+and `CONTROL_FAILED`, whereas the unchanged late copy adds no violation.
+Neither result qualifies as the corresponding declared CLI calibration.

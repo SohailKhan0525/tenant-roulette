@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto';
 import suite from '../examples/controller-loopback.mjs';
 import {allocateWrites,workerFixture} from '../dist/owned-loopback.js';
 import {resolveLimits} from '../dist/limits.js';
+import {adjudicateCompletedTrial} from '../dist/adjudicate.js';
 import {runTrial} from '../dist/trial.js';
 
 for(const mode of ['healthy','omit','after-settlement']){
@@ -50,6 +51,11 @@ for(const mode of ['healthy','omit','after-settlement']){
           return snapshot;
         }};
       }},world,resolveLimits({lateObservationMs:0}),signal,{strategy:'sequential',seed:3},adapter);
+      const reviewed=adjudicateCompletedTrial(trial,s,world,resolveLimits({lateObservationMs:0}),adapter);
+      assert.equal(reviewed.status,mode==='omit'?'inconclusive':'no-violation-observed');
+      assert.deepEqual([...new Set(reviewed.findings.map(f=>f.code))].sort(),
+        mode==='omit'?['CONTROL_FAILED','DRAIN_INCOMPLETE']:[]);
+      assert.equal(reviewed.events.filter(e=>e.late).length,mode==='after-settlement'?1:0);
       assert.equal(trial.settled,2);
       assert.equal(trial.dispose,'verified');
       assert.deepEqual(ids.map(id=>trial.responses.get(id)),ids.map(()=>({kind:'allowed',code:'200',data:'fixed'})));
