@@ -1,7 +1,7 @@
 import {consumeNotesMarker} from './inspected-notes-runner.js';
 import {createDeadline} from './deadline.js';
 import {randomUUID} from 'node:crypto';
-import {equalJson} from './json.js';
+import {equalJson,projectJson} from './json.js';
 import {identifySources} from './identity.js';
 import {resolveLimits} from './limits.js';
 import {defineIsolationSuite} from './validation.js';
@@ -152,6 +152,7 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
   for(const s of replayScenario?[replayScenario]:suite.scenarios){
     let adapter:AdapterIdentity|undefined;
     let scenarioComplete=0;
+    const responseControls=new Set<string>();
     const effectControls=new Set<CalibrationKind>();
     const markerGrades=new Map<string,boolean>();
     let seal=true, reset=true;
@@ -242,16 +243,34 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
       const a=await evaluate('control',false,0,{strategy:'seeded',seed},overridden,control.id);
       let codes=a?.findings.map(f=>f.code)??[];
       let result=a?.status??null;
+      const observedResponses:string[]=[];
       if(a&&control.kind==='foreign-data'){
         const b=await evaluate('control',false,0,{replay:a.decisions},overridden,control.id);
         const c=await evaluate('control',true,0,{replay:a.decisions},overridden,control.id);
         const va=projectedView(s,a),vb=b&&projectedView(s,b),vc=c&&projectedView(s,c);
         if(va!==undefined&&vb!==undefined&&vc!==undefined&&equalJson(va,vb)&&!equalJson(va,vc)){
           result='violation';codes=[...codes,'PRIVATE_DATA_INFLUENCE'];
+          if(b && c && [a,b,c].every(t=>t.status==='no-violation-observed' && !t.findings.length &&
+              t.adapter && adapter && equalJson(t.adapter,adapter) && equalJson(t.decisions,a.decisions))){
+            for(const {operationId,dataPointers} of s.responseProjections){
+              const surface='response:'+operationId;
+              if(!control.surfaceIds.includes(surface) ||
+                  !s.operations.some(op=>op.id===operationId && op.actorId===s.worlds.protectedActorId))continue;
+              const first=a.responses.get(operationId),repeat=b.responses.get(operationId),variant=c.responses.get(operationId);
+              if(first && repeat && variant && dataPointers.length && dataPointers.every(pointer=>{
+                const x=projectJson(first.data,pointer),y=projectJson(repeat.data,pointer),z=projectJson(variant.data,pointer);
+                return x.found && y.found && z.found && equalJson(x.value,y.value) && !equalJson(x.value,z.value);
+              }))observedResponses.push(surface);
+            }
+          }
         }
       }
-      const passed=!!(markerGrades.get(control.id)!==false&&a?.adapter&&adapter&&equalJson(adapter,a.adapter)&&result&&
+      const declaredResponses=control.kind==='foreign-data'
+        ?control.surfaceIds.filter(surface=>surface.startsWith('response:')):[];
+      const passed=!!(declaredResponses.every(surface=>observedResponses.includes(surface))&&
+        markerGrades.get(control.id)!==false&&a?.adapter&&adapter&&equalJson(adapter,a.adapter)&&result&&
         control.acceptableVerdicts.includes(result)&&control.requiredFindingCodes.every(x=>codes.includes(x)));
+      if(passed)for(const surface of observedResponses)responseControls.add(surface);
       if(passed && a && control.surfaceIds.length===1 && control.surfaceIds[0]==='effect:notes' &&
           supportsNotesControl(a,control.kind,markerGrades.get(control.id)===true,s.operations.length))
         effectControls.add(control.kind);
@@ -265,7 +284,8 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
         c.status==='passed'&&c.surfaceIds.includes(surface)))?'complete' as const:'incomplete' as const});
     const authorityCoverage=adapter?[covered(`ingress:${adapter.id}`,['healthy','wrong-authority']),
       covered(`correlation:${adapter.id}`,['missing-ticket','ticket-swap'])]:[];
-    const responseCoverage=s.responseProjections.map(p=>covered(`response:${p.operationId}`,['foreign-data']));
+    const responseCoverage=s.responseProjections.map(p=>({surfaceId:'response:'+p.operationId,
+      status:responseControls.has('response:'+p.operationId)?'complete' as const:'incomplete' as const}));
     const requiredEffectControls:CalibrationKind[]=['healthy','unauthorized-effect','sink-bypass','late-effect'];
     const effectCoverage=s.sinks.map(sink=>({surfaceId:`effect:${sink.id}`,
       status:sink.id==='notes' && requiredEffectControls.every(kind=>effectControls.has(kind) &&

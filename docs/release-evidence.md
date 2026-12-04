@@ -616,3 +616,25 @@ keeps beta incomplete. Across both directions, ingress, correlation and
 protected-response coverage remain incomplete, and the CLI still returns
 inconclusive. The development test suite passed 101/101 on Linux x64 and
 Node 24.22.3. This is controlled fixture evidence, not a production claim.
+
+## Optional read expiry and exact response calibration
+
+[Run #19](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47340171474)
+passed six jobs. Three SQLite checks failed: the Linux/Node 22 worker lacked
+an expected confirmation, the macOS/Node 22 worker returned a trial error, and
+the Windows/Node 26 coverage check found an incomplete notes scope. Existing
+logs did not identify the cause of each runner failure.
+
+Controlled local tests reproduced a late reader returning no attestation
+without changing the completed trial, and a terminal acknowledgment pipe
+closing during an expired read. The supervisor now discards the observation
+when that exact optional write receives a broken-pipe error. It independently
+validates the final report and still rejects required transport errors.
+A missing or failed acknowledgment never grants an attestation. Budgets and
+calibration proof requirements are unchanged.
+
+A successful response calibration now requires a matched baseline, baseline
+repeat and variant for the exact declared protected operation. A missing or
+constant pointer, another operation's observed change, or omission does not
+earn credit for that projection. Direct and loopback controls use synthetic
+labels in ordinary responses. The overall report remains incomplete.

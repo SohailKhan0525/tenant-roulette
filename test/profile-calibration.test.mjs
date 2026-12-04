@@ -94,3 +94,39 @@ test('observation controls preserve ordinary own-record results and independent 
     }
   }
 });
+
+test('response credit follows the protected operation and each observed pointer',async()=>{
+  const {default:makeSuite}=await import('../examples/calibration-suite.mjs');
+  for(const mode of ['matched','wrong operation','unchanged pointer','missing pointer','omitted control']){
+    const suite=makeSuite(),scenario=suite.scenarios[0];
+    const control=suite.calibrations.find(c=>c.scenarioId===scenario.id && c.kind==='foreign-data');
+    suite.calibrations=mode==='omitted control'?[]:[control];
+    const actor=scenario.worlds.protectedActorId,other=scenario.actors.find(a=>a.id!==actor).id;
+    control.surfaceIds=['response:'+(mode==='wrong operation'?other:actor)];
+    const original=scenario.createFixture;
+    function wrapped(challenge){
+      return async ctx=>{
+        const fixture=await original(ctx);
+        return {...fixture,async invoke(inv,operation){
+          const result=await fixture.invoke(inv,operation);
+          return {...result,data:{stable:result.data,label:challenge && inv.actorId===actor &&
+            ctx.world.id===scenario.worlds.variant.id?'variant':'baseline'}};
+        }};
+      };
+    }
+    scenario.createFixture=wrapped(false);
+    control.createFixture=wrapped(true);
+    scenario.responseProjections.find(p=>p.operationId===actor).dataPointers=
+      mode==='unchanged pointer'?['/label','/stable']:mode==='missing pointer'?['/label','/missing']:['/label'];
+    const result=await runIsolationSuite(suite,options);
+    if(mode!=='omitted control'){
+      const [record]=result.details.calibration;
+      assert.equal(record.status,mode==='matched'?'passed':'failed',mode);
+      assert.equal(record.trialIds.length,3);
+      if(mode!=='missing pointer')assert.ok(record.actualCodes.includes('PRIVATE_DATA_INFLUENCE'));
+    }
+    for(const surface of result.details.coverage[0].responseCoverage)
+      assert.equal(surface.status,mode==='matched' && surface.surfaceId==='response:'+actor?'complete':'incomplete',mode);
+    assert.equal(result.verdict,'inconclusive');
+  }
+});

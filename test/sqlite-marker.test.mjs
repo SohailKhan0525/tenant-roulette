@@ -30,20 +30,28 @@ test('confirmed control-only notes cell discrepancy survives independent receipt
     try{
       const read=reader.inspect??reader.read,initial=read();
       if(mode==='subject')assert.equal(reader.mark,undefined);
-      let pair;
+      let pair,entered,finished;
+      const started=performance.now();
       const runner=makeIsolatedTrialRunner(entry.path,1,identity.digest,async binding=>{
+        entered=performance.now();
         const before=read();
         if(['marked','omitted','corrupt'].includes(mode))reader.mark();
         pair=mode==='replay'?previous:{before,after:read()};
         if(mode==='premature')pair={before:initial,after:before};
         if(mode==='omitted')pair.after.changes.pop();
         if(mode==='corrupt')pair.after.records[1].data='corrupted copy';
-        return {attempt:binding.attempt,digest:digestJson(pair)};
+        const digest=digestJson(pair);
+        finished=performance.now();
+        return {attempt:binding.attempt,digest};
       },{id:attempt,entryDigest:entry.entryDigest});
       const trial=await runner(request,new AbortController().signal);
-      assert.equal(trial.status,'no-violation-observed');
+      const diagnostic=JSON.stringify({mode,status:trial.status,codes:trial.findings.map(f=>f.code),
+        initial:trial.initial,drain:trial.drain,dispose:trial.dispose,started:trial.started,settled:trial.settled,
+        readerEnteredMs:entered===undefined?null:Math.round(entered-started),
+        readerDurationMs:finished===undefined?null:Math.round(finished-entered),totalMs:Math.round(performance.now()-started)});
+      assert.equal(trial.status,'no-violation-observed',diagnostic);
       const attestation=confirmedDrainRead(trial);
-      assert.ok(attestation);
+      assert.ok(attestation,diagnostic);
       function verify(raw,observations) {
         assert.equal(confirmedDrainRead(raw),attestation);
         assert.equal(attestation.role,'calibration');

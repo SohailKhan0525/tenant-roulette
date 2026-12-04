@@ -67,8 +67,12 @@ test('beta-view needs its own fresh marker and all three other notes controls',{
     const report=JSON.parse(run.stdout);
     assert.equal(report.verdict,'inconclusive');
     for(const scope of report.details.coverage){
+      const controls=report.details.calibration.filter(c=>c.scenarioId===scope.scenarioId).map(c=>({
+        id:c.caseId,status:c.status,codes:c.actualCodes,trials:report.details.trials.filter(t=>c.trialIds.includes(t.id))
+          .map(t=>[t.verdict,t.durationMs,t.initialStateStatus,t.drainStatus,t.disposeStatus,t.operationsSettled])
+      }));
       assert.deepEqual(scope.effectCoverage,[{surfaceId:'effect:notes',
-        status:scope.scenarioId==='alpha-view'||omit===null?'complete':'incomplete'}],String(omit));
+        status:scope.scenarioId==='alpha-view'||omit===null?'complete':'incomplete'}],JSON.stringify({omit,scenario:scope.scenarioId,controls}));
       assert.ok([...scope.authorityCoverage,...scope.responseCoverage].every(c=>c.status==='incomplete'));
     }
     if(omit===null){

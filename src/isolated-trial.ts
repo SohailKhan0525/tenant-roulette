@@ -270,6 +270,7 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
     let observationTimer:ReturnType<typeof setTimeout>|undefined;
     let observed:Readonly<WindowBinding & {digest:string}>|undefined;
     let windowSeq:number|undefined;
+    let terminalPipeError:Error|undefined;
     let declineWindow:(()=>void)|undefined;
     const release=()=>{
       clearTimeout(observationTimer);
@@ -308,6 +309,9 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
         if(seen>profileCaps.workerLogBytes) kill(emptyTrial('inconclusive','LIMIT_REACHED'));
       }).on('error',()=>kill(emptyTrial('error','FIXTURE_ERROR')));
     }
+    const acknowledge=(slot:number)=>acknowledgments.write(Buffer.from([slot]),error=>{
+      if(error)kill(emptyTrial('error','FIXTURE_ERROR'));
+    });
     const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
     const frames=workerFraming(Math.max(limit+256,profileCaps.workerFrameBytes),
       limit+3*profileCaps.workerFrameBytes+512,5,line=>{
@@ -319,7 +323,7 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
             windowSeq===undefined && setup && checkpointStage==='before-drain' && checkpoint?.status==='inconclusive';
           // Consume a correctly numbered optional slot even if its binding was rejected.
           if(frame.seq===sequence+1) sequence++;
-          if(!valid){observation.abort();observed=undefined;acknowledgments.write(Buffer.from([0]));return;}
+          if(!valid){observation.abort();observed=undefined;acknowledge(0);return;}
           const slot=sequence;
           windowSeq=slot;
           const binding=Object.freeze({attempt,role,world:request.world,definitionDigest:request.definitionDigest,
@@ -335,7 +339,13 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
               performance.now()<end&&rec(value)&&Object.keys(value).length===2&&value.attempt===attempt&&isDigest(value.digest);
             if(ok && typeof value.digest==='string') observed=Object.freeze({...binding,digest:value.digest});
             observation?.abort();
-            if(!final && !acknowledgments.destroyed) acknowledgments.write(Buffer.from([ok?slot:0]));
+            if(!final && !acknowledgments.destroyed) acknowledgments.write(Buffer.from([ok?slot:0]),error=>{
+              if(!error)return;
+              observed=undefined;
+              if(windowSeq===slot && (error as NodeJS.ErrnoException).code==='EPIPE'){
+                terminalPipeError=error;
+              }else kill(emptyTrial('error','FIXTURE_ERROR'));
+            });
           };
           declineWindow=()=>answer(undefined);
           observationTimer=setTimeout(declineWindow,150);
@@ -344,6 +354,7 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
         }
         if(!rec(frame)||frame.version!==1||frame.attempt!==attempt||frame.role!==role||
            frame.seq!==sequence+1||final) return protocolError();
+        if(windowSeq!==undefined && ['setup','operation','checkpoint'].includes(String(frame.kind)))return protocolError();
         sequence++;
         if(frame.kind==='setup'){
           const expected=request.expectedSetup;
@@ -358,15 +369,15 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
             return protocolError();
           setupBytes=line.length+1;
           setup={state,adapter:frame.adapter};
-          acknowledgments.write(Buffer.from([sequence]));
+          acknowledge(sequence);
         }else if(frame.kind==='operation'){
           if(!setup||sequence!==2||checkpoint)return protocolError();
           // Only an intact optional envelope can be skipped. Never retain its rejected body.
           try {
             if(setupBytes+line.length+1>profileCaps.workerFrameBytes)protocolError();
             checkpoint=decodeCheckpoint(frame,request,setup);
-          }catch{acknowledgments.write(Buffer.from([0]));return;}
-          acknowledgments.write(Buffer.from([sequence]));
+          }catch{acknowledge(0);return;}
+          acknowledge(sequence);
         }else if(frame.kind==='checkpoint') {
           if(line.length>profileCaps.workerFrameBytes||
              (frame.stage!=='before-drain'&&frame.stage!=='before-dispose')||
@@ -374,7 +385,7 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
           const candidate=decodeCheckpoint(frame,request,setup);
           checkpoint=candidate;
           checkpointStage=frame.stage;
-          acknowledgments.write(Buffer.from([sequence]));
+          acknowledge(sequence);
         }else{
           if(line.length>limit+256) return protocolError();
           final=frame;
@@ -391,7 +402,10 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
         invalidFrames=true;checkpoint=undefined;kill(emptyTrial('error','FIXTURE_ERROR'));
       }
     }).on('error',()=>kill(emptyTrial('error','FIXTURE_ERROR')));
-    acknowledgments.on('error',()=>kill(emptyTrial('error','FIXTURE_ERROR')));
+    acknowledgments.on('error',error=>{
+      // Writable reports the failed write to its callback before emitting the same error.
+      if(error!==terminalPipeError)kill(emptyTrial('error','FIXTURE_ERROR'));
+    });
     child.once('exit',()=>acknowledgments.destroy());
     child.once('error',()=>kill(emptyTrial('error','FIXTURE_ERROR')));
     child.once('close',code=>{

@@ -5,13 +5,14 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import test from 'node:test';
+import {Socket} from 'node:net';
 import {fixtureSuite} from '../fixtures/memory-suite.mjs';
 import {identifySources} from '../dist/identity.js';
 import {resolveLimits} from '../dist/limits.js';
 import {confirmedDrainRead,makeIsolatedTrialRunner} from '../dist/isolated-trial.js';
 import {describeTrial,describeSetup} from '../dist/trial-executor.js';
 
-test('supervisor observes a settled, drained worker before its disposal',async()=>{
+test('supervisor observes a settled, drained worker before its disposal',async t=>{
   const suite=fixtureSuite(), ids=['alpha','beta'];
   const {scenario,definitionDigest}=describeTrial(suite,'first',ids);
   const source=await identifySources(suite);
@@ -20,7 +21,7 @@ test('supervisor observes a settled, drained worker before its disposal',async()
     expectedSetup:describeSetup(scenario,scenario.worlds.baseline),expectedAdapter:scenario.sinks[0].adapter,
     limits:resolveLimits({lateObservationMs:0}),schedule:{strategy:'sequential',seed:1}};
   let previous;
-  for(const mode of ['intact','foreign','malformed','expired','cancelled','disabled']){
+  for(const mode of ['intact','foreign','malformed','expired','terminal-epipe','cancelled','disabled']){
     const dir=mkdtempSync(join(tmpdir(),'owned-drain-')), log=join(dir,'order'), entry=join(dir,'suite.mjs');
     writeFileSync(log,'');
     const fd=openSync(log,'r');
@@ -41,16 +42,28 @@ test('supervisor observes a settled, drained worker before its disposal',async()
         }`);
       const controller=new AbortController();
       let calls=0, seen, digest;
+      let brokenWrites=0;
       const read=async(binding,signal)=>{
         calls++;
         const buffer=Buffer.alloc(64);
         seen=buffer.subarray(0,readSync(fd,buffer,0,64,0)).toString();
         digest=createHash('sha256').update(seen).digest('hex');
+        if(mode==='terminal-epipe'){
+          // Fail the actual Writable write. Node delivers its callback and stream error.
+          const original=Socket.prototype._write;
+          t.mock.method(Socket.prototype,'_write',function(chunk,encoding,callback){
+            if(Buffer.isBuffer(chunk) && chunk.length===1 && chunk[0]>0 && brokenWrites===0){
+              brokenWrites++;
+              callback(Object.assign(new Error('closed acknowledgment pipe'),{code:'EPIPE'}));
+            }else original.call(this,chunk,encoding,callback);
+          });
+        }
         if(mode==='cancelled') controller.abort();
         if(mode==='expired') await delay(300,undefined,{signal});
         return {attempt:mode==='foreign'?previous:binding.attempt,digest:mode==='malformed'?'bad':digest};
       };
       const trial=await makeIsolatedTrialRunner(entry,1,source.digest,mode==='disabled'?undefined:read)(request,controller.signal);
+      if(mode==='terminal-epipe'){t.mock.restoreAll();assert.equal(brokenWrites,1);}
       assert.equal(calls,mode==='disabled'?0:1,mode);
       if(calls) assert.equal(seen,'alpha beta drained ',mode);
       assert.equal(readFileSync(log,'utf8'),'alpha beta drained disposed',mode);
