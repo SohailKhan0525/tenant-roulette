@@ -3,6 +3,7 @@ import { createWriteStream } from 'node:fs';
 import { Socket } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import { flushWorkerLogs } from './flush-worker-logs.js';
+import { inspectedNotesRunner } from './inspected-notes-runner.js';
 import * as api from './index.js';
 import { resolveLimits } from './limits.js';
 import { identifySources } from './identity.js';
@@ -47,8 +48,8 @@ async function run(): Promise<unknown> {
   resolveLimits(options.limits);
   // The path comes from an explicit CLI argument verified as a local .mjs/.js by the supervisor.
   const entry=await verifyEntry(req.suite);
-  let createSuite: unknown;
-  try { createSuite = (await import(pathToFileURL(entry.path).href) as { default?: unknown }).default; }
+  let createSuite: unknown, inspector: unknown;
+  try { ({default:createSuite, inspectedNotes:inspector}=await import(pathToFileURL(entry.path).href)); }
   catch { throw new TenantRouletteError('INVALID_SUITE', 'Could not import the suite module'); }
   if (typeof createSuite !== 'function') throw new TenantRouletteError('INVALID_SUITE', 'No default suite factory');
   let suite;
@@ -60,7 +61,8 @@ async function run(): Promise<unknown> {
   if(entryAfterLoad.path!==entry.path||entryAfterLoad.entryDigest!==entry.entryDigest)
     throw new TenantRouletteError('REPLAY_MISMATCH','Suite entry changed during initialization.');
   const identity=await identifySources(checked);
-  const runner=makeIsolatedTrialRunner(entry.path,witness?.seed??options.seed??1,
+  const seed=witness?.seed??options.seed??1;
+  const runner=inspector!==undefined?inspectedNotesRunner(entry,seed,checked,identity,inspector):makeIsolatedTrialRunner(entry.path,witness?.seed??options.seed??1,
     identity.verified?identity.digest:undefined);
   const report:IsolationReport=witness
     ?await api.replayWithTrialExecutor(checked,witness,options,runner)

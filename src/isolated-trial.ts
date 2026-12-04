@@ -18,6 +18,7 @@ import {workerFraming,WorkerFrameLimit} from './worker-framing.js';
 export const requestCap=1_048_576;
 export const entryCap=2_097_152;
 export interface TrialWorkerInput {
+  readonly observeDrain?:true;
   readonly attempt:string;
   readonly path:string;
   readonly entryDigest:string;
@@ -199,7 +200,20 @@ export function decodeCheckpoint(frame:Record<string,unknown>,request:TrialReque
   return candidate;
 }
 
-export function makeIsolatedTrialRunner(suiteFile:string,seed:number,sourceDigest?:string):TrialRunner {
+interface WindowBinding {
+  readonly attempt:string;
+  readonly role:'subject'|'calibration';
+  readonly definitionDigest:string;
+  readonly world:TrialRequest['world'];
+  readonly sourceDigest:string;
+  readonly entryDigest:string;
+}
+type DrainReader=(binding:Readonly<WindowBinding>,signal:AbortSignal)=>Promise<{attempt:string;digest:string}>;
+const confirmedReads=new WeakMap<Trial,Readonly<WindowBinding & {digest:string}>>();
+export function confirmedDrainRead(trial:Trial){return confirmedReads.get(trial);}
+
+export function makeIsolatedTrialRunner(suiteFile:string,seed:number,sourceDigest?:string,reader?:DrainReader,
+    allocation?:{id:string;entryDigest:string}):TrialRunner {
   // Begin snapshot immediately, but retain only a safe absent/present result.
   const entry=verifyEntry(suiteFile).catch(()=>undefined);
   return async (request,signal)=>{
@@ -207,19 +221,22 @@ export function makeIsolatedTrialRunner(suiteFile:string,seed:number,sourceDiges
     if(!isCount(seed,0xffffffff)||sourceDigest!==undefined&&!isDigest(sourceDigest))
       return emptyTrial('invalid','REPLAY_INCOMPATIBLE');
     const checked=await entry;
-    if(!checked) return emptyTrial('invalid','REPLAY_INCOMPATIBLE');
+    if(!checked || allocation && allocation.entryDigest!==checked.entryDigest) return emptyTrial('invalid','REPLAY_INCOMPATIBLE');
     if(signal.aborted) return emptyTrial('cancelled','SCHEDULE_MISMATCH');
     try{
       resolveLimits(request.limits);
-      const payload:TrialWorkerInput={...checked,attempt:randomUUID(), seed, request, ...(sourceDigest===undefined?{}:{sourceDigest})};
+      const inspection=reader && sourceDigest && request.expectedAdapter && request.expectedSetup
+        ?{reader,sourceDigest,entryDigest:checked.entryDigest}:undefined;
+      const payload:TrialWorkerInput={...checked,...(inspection?{observeDrain:true as const}:{}),attempt:allocation?.id??randomUUID(), seed, request, ...(sourceDigest===undefined?{}:{sourceDigest})};
       const encoded=JSON.stringify(payload);
       if(Buffer.byteLength(encoded)>requestCap) return emptyTrial('inconclusive','LIMIT_REACHED');
-      return await supervise(encoded,request,signal,payload.attempt);
+      return await supervise(encoded,request,signal,payload.attempt,inspection);
     } catch {return emptyTrial('error','FIXTURE_ERROR');}
   };
 }
 
-function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attempt:string):Promise<Trial&{adapter?:AdapterIdentity}> {
+function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attempt:string,
+    inspection?:{reader:DrainReader;sourceDigest:string;entryDigest:string}):Promise<Trial&{adapter?:AdapterIdentity}> {
   return new Promise(done=>{
     const env:NodeJS.ProcessEnv={};
     for(const key of ['PATH','Path','SYSTEMROOT','SystemRoot','WINDIR','TEMP','TMP','TMPDIR','LANG','LC_ALL']){
@@ -249,7 +266,14 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
     let closeTimer:ReturnType<typeof setTimeout>|undefined;
     let grace:ReturnType<typeof setTimeout>|undefined;
     let aborting=false;
+    const observation=inspection?new AbortController():undefined;
+    let observationTimer:ReturnType<typeof setTimeout>|undefined;
+    let observed:Readonly<WindowBinding & {digest:string}>|undefined;
+    let windowSeq:number|undefined;
+    let declineWindow:(()=>void)|undefined;
     const release=()=>{
+      clearTimeout(observationTimer);
+      observation?.abort();
       clearTimeout(deadline);
       if(closeTimer) clearTimeout(closeTimer);
       if(grace) clearTimeout(grace);
@@ -268,7 +292,9 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
     const cancel=()=>{
       if(stopped||aborting) return;
       aborting=true;
-      child.kill('SIGTERM');
+      // A worker parked after drain can proceed directly to its owned disposal.
+      if(declineWindow) declineWindow();
+      else child.kill('SIGTERM');
       grace=setTimeout(()=>kill(cancelling()),Math.min(request.limits.disposeTimeoutMs,300));
     };
     const deadline=setTimeout(()=>kill(aborting?cancelling():emptyTrial('inconclusive','SCHEDULE_MISMATCH')),
@@ -286,6 +312,36 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
     const frames=workerFraming(Math.max(limit+256,profileCaps.workerFrameBytes),
       limit+3*profileCaps.workerFrameBytes+512,5,line=>{
         const frame:unknown=JSON.parse(decoder.decode(line));
+        if(rec(frame)&&frame.kind==='window'&&inspection&&observation){
+          const valid=line.length<=512 && frame.version===1 && frame.attempt===attempt && frame.role===role &&
+            frame.seq===sequence+1 && frame.definitionDigest===request.definitionDigest &&
+            Object.keys(frame).length===6 && !final && !aborting && !signal.aborted &&
+            windowSeq===undefined && setup && checkpointStage==='before-drain' && checkpoint?.status==='inconclusive';
+          // Consume a correctly numbered optional slot even if its binding was rejected.
+          if(frame.seq===sequence+1) sequence++;
+          if(!valid){observation.abort();observed=undefined;acknowledgments.write(Buffer.from([0]));return;}
+          const slot=sequence;
+          windowSeq=slot;
+          const binding=Object.freeze({attempt,role,world:request.world,definitionDigest:request.definitionDigest,
+            sourceDigest:inspection.sourceDigest,entryDigest:inspection.entryDigest});
+          const end=performance.now()+150;
+          let answered=false;
+          const answer=(value:unknown)=>{
+            if(answered)return;
+            answered=true;
+            declineWindow=undefined;
+            clearTimeout(observationTimer);
+            const ok=!stopped&&!aborting&&!signal.aborted&&!observation.signal.aborted&&
+              performance.now()<end&&rec(value)&&Object.keys(value).length===2&&value.attempt===attempt&&isDigest(value.digest);
+            if(ok && typeof value.digest==='string') observed=Object.freeze({...binding,digest:value.digest});
+            observation?.abort();
+            if(!final && !acknowledgments.destroyed) acknowledgments.write(Buffer.from([ok?slot:0]));
+          };
+          declineWindow=()=>answer(undefined);
+          observationTimer=setTimeout(declineWindow,150);
+          void Promise.resolve().then(()=>inspection.reader(binding,observation.signal)).then(answer,()=>answer(undefined));
+          return;
+        }
         if(!rec(frame)||frame.version!==1||frame.attempt!==attempt||frame.role!==role||
            frame.seq!==sequence+1||final) return protocolError();
         sequence++;
@@ -353,6 +409,13 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
         if(final.kind!=='trial') return protocolError();
         const completed=decode(final.trial,request);
         if(checkpoint?.status==='violation'&&completed.status!=='violation') return done(recover(emptyTrial('error','FIXTURE_ERROR')));
+        try {
+          if(observed && !invalidFrames && !aborting && !signal.aborted && final.confirmedWindow===windowSeq && windowSeq!==undefined && final.seq===windowSeq+1 &&
+              checkpoint && equalJson(checkpoint.decisions,completed.decisions) && equalJson(checkpoint.events,completed.events) &&
+              equalJson([...checkpoint.responses],[...completed.responses]) && equalJson([...checkpoint.ingress],[...completed.ingress]) &&
+              completed.status==='no-violation-observed' && equalJson(completed.initialState,setup?.state) &&
+              equalJson(completed.adapter,setup?.adapter)) confirmedReads.set(completed,observed);
+        } catch { /* An oversized optional comparison cannot replace the completed trial. */ }
         return done(aborting&&completed.status!=='violation'?{...completed,status:'cancelled'}:completed);
       }catch{invalidFrames=true;return done(aborting?cancelling():emptyTrial('error','FIXTURE_ERROR'));}
     });

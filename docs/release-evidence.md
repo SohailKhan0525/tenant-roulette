@@ -525,3 +525,24 @@ run with V8 optimization disabled gained 30600 settled bytes with the same
 verified work, but took longer per cycle. This is evidence that runtime warmup
 and timing may contribute, not proof that all normal retention is explained.
 Do not require experimental flags in production. [Raw diagnostic series](../bench/recorded-heap-diagnostics-linux-node24.json).
+
+## Independent SQLite read inside a CLI trial
+
+The opt-in development fixture now provisions an attempt-bound SQLite store
+in the CLI controller and holds its own read-only connection. The worker
+uses its controller-issued attempt ID. It does not supply an inspection path.
+The trial supervisor reads after drain and before disposal, with an
+acknowledgment and bounded observation window. The controller compares the
+initial rows, final rows and trigger journal to the expected own-record
+operations and accepted worker receipts. The reader data itself stays local;
+this does not introduce a public artifact schema.
+
+The ordinary fixture completed both directed checks on Linux with six
+finished trials, 12 operations and 24 receipts. Stale-attempt or failed
+reads kept all executed trials incomplete without erasing observed operations,
+receipts or verified disposal. This fixture demonstrates reconciliation of
+ordinary committed changes for one synthetic sink, not a qualifying positive
+unexplained-change calibration. The coverage gate stays incomplete.
+Synchronous code supplied by a trusted fixture can block its own controller;
+the outer CLI watchdog still applies, and hard termination can prevent
+fixture-owned temporary-directory cleanup.

@@ -73,6 +73,7 @@ async function run():Promise<Record<string,unknown>>{
     if(typeof maker!=='function') return {kind:'mismatch'};
     const suite=defineIsolationSuite(await (maker as SuiteModuleFactory)({
       profile:'node-cooperative-isolation-v1',seed:input.seed,
+      ...(input.observeDrain===true?{inspectionAttempt:input.attempt}:{}),
     }));
     const manifest=describeTrial(suite,request.scenarioId,request.operationIds,request.calibrationId);
     if(manifest.definitionDigest!==request.definitionDigest) return {kind:'mismatch'};
@@ -81,14 +82,19 @@ async function run():Promise<Record<string,unknown>>{
       if(!actual.verified||input.sourceDigest!==actual.digest) return {kind:'mismatch'};
     }
     if(abort.signal.aborted) return {kind:'cancelled'};
+    let confirmedWindow:number|undefined;
     const result=await runTrial(manifest.scenario,manifest.scenario.worlds[request.world],limits,abort.signal,
       request.schedule,request.expectedAdapter,request.expectedDigests,
       (stage,trial)=>checkpoint({kind:'checkpoint',stage,trial:portable(trial),
         definitionDigest:manifest.definitionDigest}),
       request.expectedSetup?(snapshot,adapter)=>checkpoint({kind:'setup',snapshot,adapter}):undefined,
       request.expectedSetup&&!request.calibrationId?(id,trial)=>checkpoint({kind:'operation',settledIds:[id],
-        definitionDigest:manifest.definitionDigest,trial:portable(trial)}):undefined);
-    const response={kind:'trial',trial:portable(result)};
+        definitionDigest:manifest.definitionDigest,trial:portable(trial)}):undefined,
+      input.observeDrain===true?{
+        open:()=>checkpoint({kind:'window',definitionDigest:manifest.definitionDigest}),
+        confirm:()=>{confirmedWindow=seq;},
+      }:undefined);
+    const response={kind:'trial',trial:portable(result),...(confirmedWindow===undefined?{}:{confirmedWindow})};
     return Buffer.byteLength(encode(response))>trialOutputCap(limits)+256?{kind:'limit'}:response;
   } catch {
     return {kind:abort.signal.aborted?'cancelled':'mismatch'};

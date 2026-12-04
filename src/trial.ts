@@ -58,7 +58,8 @@ export async function runTrial(scenario:ScenarioSpec, world:World, limits:RunLim
     requiredAdapter?:AdapterIdentity,expectedDigests?:Readonly<Record<string,string>>,
     retainEvidence?:(stage:TrialCheckpoint,trial:Trial&{adapter?:AdapterIdentity})=>Promise<void>,
     retainSetup?:(state:StateSnapshot,adapter:AdapterIdentity)=>Promise<void>,
-    retainOperation?:(id:string,trial:Trial & {adapter?:AdapterIdentity})=>Promise<void>):Promise<Trial & {adapter?:AdapterIdentity}> {
+    retainOperation?:(id:string,trial:Trial & {adapter?:AdapterIdentity})=>Promise<void>,
+    observationWindow?:{open:()=>Promise<void>;confirm:()=>void}):Promise<Trial & {adapter?:AdapterIdentity}> {
   const startedAt=Date.now();
   const timeLeft=()=>limits.trialTimeoutMs-(Date.now()-startedAt);
   const bus=collectors(scenario,limits);
@@ -185,6 +186,14 @@ export async function runTrial(scenario:ScenarioSpec, world:World, limits:RunLim
       catch {result.findings.push({code:'OBSERVER_GAP',violation:false});}
     }
     await retain('before-dispose',result.findings);
+    if(observationWindow && result.final && result.drain==='verified' && !result.findings.length){
+      const ms=Math.min(200,timeLeft()-limits.disposeTimeoutMs);
+      const end=performance.now()+ms;
+      try {
+        await bound(observationWindow.open,ms,trialSignal);
+        if(!trialSignal.aborted && performance.now()<end) observationWindow.confirm();
+      } catch { /* An optional read cannot replace the trial or delay cleanup past its budget. */ }
+    }
     localAbort.abort();
     if (!fixture && acquisition) {
       // A cooperative factory can still hand back a fixture after it loses the
