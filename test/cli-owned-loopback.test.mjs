@@ -18,10 +18,19 @@ test('CLI runs sequential subjects and both healthy listener rendezvous',()=>{
   assert.equal(run.status,4);
   const r=JSON.parse(run.stdout);
   assert.equal(r.verdict,'inconclusive');
-  assert.equal(r.summary.trials,8);
-  assert.equal(r.summary.observedOperations,16);
-  assert.equal(r.summary.observedReceipts,32);
+  assert.equal(r.summary.trials,10);
+  assert.equal(r.summary.observedOperations,20);
+  assert.equal(r.summary.incompleteTrials,2);
+  const gaps=r.details.calibration.filter(c=>c.kind==='missing-ticket');
+  assert.equal(gaps.length,2);
+  assert.ok(gaps.every(c=>c.status==='passed' && c.actualVerdict==='inconclusive' && c.actualCodes.includes('UNATTRIBUTED_EFFECT')));
   for(const t of r.details.trials){
+    if(gaps.some(c=>c.trialIds.includes(t.id))){
+      assert.equal(t.listenerObservation,undefined);
+      assert.equal(t.operationsSettled,2);
+      assert.equal(t.verdict,'inconclusive');
+      continue;
+    }
     assert.equal(t.listenerObservation,t.role==='control'?'two-overlapping-own-writes':'two-own-writes');
     assert.equal(t.verdict,'no-violation-observed');
     assert.equal(t.disposeStatus,'verified');
@@ -155,4 +164,34 @@ test('closing an allocation with only one request present releases its pending l
     await closed;
     await assert.rejects(a.inspect(a.grant,signal));
   }finally{incoming.unsubscribe(observe);await a.close();}
+});
+
+
+test('missing copied associations require the exact terminal attempt and intact remaining copies',async()=>{
+  const entry=await verifyEntry(ownedEntry),identity=await verifyOwnedSource();
+  const ids=['alpha','beta'],calibrationId='http-first-missing-ticket';
+  const {scenario,definitionDigest}=describeTrial(suite(),'http-first',ids,calibrationId);
+  const world=scenario.worlds.baseline,signal=AbortSignal.timeout(15000);
+  const allocations=[],trials=[];
+  try{
+    for(let i=0;i<2;i++){
+      const a=await allocateWrites(scenario,world,signal,true);
+      allocations.push(a);
+      const runner=makeIsolatedTrialRunner(entry.path,3,identity.digest,a.inspect,
+        {id:a.grant.attempt,entryDigest:entry.entryDigest,ownedWrite:a.grant});
+      const t=await runner({scenarioId:scenario.id,operationIds:ids,calibrationId,world:'baseline',definitionDigest,
+        expectedSetup:describeSetup(scenario,world),expectedAdapter:scenario.sinks[0].adapter,
+        limits:resolveLimits({lateObservationMs:0}),schedule:{strategy:'seeded',seed:3}},signal);
+      trials.push(t);
+      assert.equal(await a.matchesMissingCopies(t),true);
+      assert.equal(confirmedDrainRead(t),undefined);
+      assert.equal(takeListenerObservation(t),undefined);
+    }
+    const [a]=allocations,[own,other]=trials;
+    assert.equal(await a.matchesMissingCopies(other),false);
+    assert.equal(await a.matchesMissingCopies({...own}),false);
+    const [first]=own.events;
+    own.events=[first,first];
+    assert.equal(await a.matchesMissingCopies(own),false);
+  }finally{await Promise.all(allocations.map(a=>a.close()));}
 });

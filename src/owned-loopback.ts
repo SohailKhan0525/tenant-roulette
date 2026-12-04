@@ -6,7 +6,7 @@ import {ownedEntry} from './owned-source.js';
 import type {Trial} from './trial.js';
 import type {TrialRunner} from './trial-executor.js';
 import type {IsolationSuite,ListenerObservation} from './types.js';
-import {confirmedDrainRead,emptyTrial,makeIsolatedTrialRunner} from './isolated-trial.js';
+import {confirmedDrainRead,emptyTrial,isMissingCopyFinal,makeIsolatedTrialRunner} from './isolated-trial.js';
 import type {ClientRequest} from 'node:http';
 import {createControlledMemoryFixtureState} from './function-fixture.js';
 import {equalJson} from './json.js';
@@ -21,13 +21,21 @@ export function takeListenerObservation(trial:Trial){
   return observation;
 }
 
+// A terminal negative comparison is separate from a confirmed healthy window.
+const missingCopies=new WeakMap<Trial,string>();
+export function consumeMissingTicketCheck(trial:Trial,caseId:string){
+  const matched=missingCopies.get(trial)===caseId;
+  missingCopies.delete(trial);
+  return matched;
+}
+
 const actors=['alpha','beta'] as const;
 const credentials=['Synthetic A','Synthetic B'] as const;
 export interface ListenerGrant {attempt:string;ports:number[];initial:StateSnapshot}
 interface Reply {result:Outcome;authority:Authority;effects:EffectReceipt[];drain:DrainReceipt}
 
 // This envelope is private transport. Only the underlying business outcome reaches invoke().
-export function workerFixture(grant:ListenerGrant,adapter:AdapterIdentity):FixtureFactory {
+export function workerFixture(grant:ListenerGrant,adapter:AdapterIdentity,omitCopiedTicket=false):FixtureFactory {
   return ctx=>{
     const requests=new Set<ClientRequest>();
     let last:DrainReceipt|undefined;
@@ -50,7 +58,7 @@ export function workerFixture(grant:ListenerGrant,adapter:AdapterIdentity):Fixtu
         if(first===3 && delivered===0)await once(delivery,'first',{signal:op.signal});
         if(first!==delivered+1||effects[1]!.receiverSequence!==first+1)throw Error('Unexpected receipt sequence');
         op.recordIngress(authority);
-        for(const effect of effects)ctx.observations.recordEffect(op.ticket,effect);
+        for(const effect of effects)ctx.observations.recordEffect(omitCopiedTicket && i===0?undefined:op.ticket,effect);
         delivered+=2;
         last=drain;
         if(delivered===2)delivery.emit('first');
@@ -150,6 +158,23 @@ export async function allocateWrites(s:ScenarioSpec,world:World,signal:AbortSign
         witnessed=snapshot;
         return {attempt,digest};
       },
+      async matchesMissingCopies(trial:Trial){
+        if(!isMissingCopyFinal(trial,attempt)||lifetime.aborted||invalid||!requireOverlap||!overlapped||seen.size!==2||effects.length!==4||
+          trial.status!=='inconclusive'||trial.initial!=='verified'||trial.drain!=='verified'||trial.dispose!=='verified'||
+          trial.started!==2||trial.settled!==2||trial.events.length!==2||!equalJson(initial,trial.initialState)||
+          !trial.findings.some(f=>f.code==='UNATTRIBUTED_EFFECT' && f.sinkId==='store')||
+          trial.findings.some(f=>f.violation))return false;
+        const final=await store.state.drain(lifetime);
+        return !lifetime.aborted && equalJson(trial.final,final.finalState) && equalJson(trial.seals,final.seals) &&
+          actors.every((actor,i)=>{
+            const pair=bySlot[i],row=final.finalState.sinkState.store?.records.find(r=>r.key===keys[actor]);
+            return row?.owner.kind==='actor' && row.owner.actorId===actor && row.data==='fixed' &&
+              equalJson(trial.responses.get(actor),{kind:'allowed',code:'200',data:'fixed'}) &&
+              equalJson(trial.ingress.get(actor),[authorities[i]]) && pair?.length===2 &&
+              pair[0]?.stage==='attempted' && pair[1]?.stage==='committed' &&
+              pair.every(e=>e.receiverBinding===actor);
+          }) && trial.events.every((event,j)=>!event.late && event.op.id==='beta' && equalJson(event.effect,bySlot[1]![j]));
+      },
       qualify(trial:Trial & {adapter?:AdapterIdentity}):typeof trial{
         confirmedWrites.delete(trial);
         if(trial.status!=='no-violation-observed')return trial;
@@ -181,7 +206,7 @@ export function ownedWritesRunner(checked:IsolationSuite,seed:number,sourceDiges
   const runner:TrialRunner=async(request,signal)=>{
     const scenario=checked.scenarios.find(s=>s.id===request.scenarioId);
     if(!scenario || !['http-first','http-second'].includes(scenario.id) ||
-       request.operationIds.join(',')!=='alpha,beta'||(request.calibrationId && request.calibrationId!==scenario.id+'-healthy'))
+       request.operationIds.join(',')!=='alpha,beta'||(request.calibrationId && ![scenario.id+'-healthy',scenario.id+'-missing-ticket'].includes(request.calibrationId)))
       return emptyTrial('inconclusive','OBSERVER_GAP');
     const active=AbortSignal.any([signal,AbortSignal.timeout(request.limits.trialTimeoutMs)]);
     let allocation:Awaited<ReturnType<typeof allocateWrites>>;
@@ -193,6 +218,14 @@ export function ownedWritesRunner(checked:IsolationSuite,seed:number,sourceDiges
         {id:allocation.grant.attempt,entryDigest,ownedWrite:allocation.grant});
       const trial=await child({...request,expectedAdapter:request.expectedAdapter??scenario.sinks[0]!.adapter},active);
       if(active.aborted && !signal.aborted && trial.status==='cancelled')return {...trial,status:'inconclusive'};
+      if(request.calibrationId===scenario.id+'-missing-ticket'){
+        // Recovered prefixes cannot have verified disposal. Compare only this
+        // child's terminal result while its supervisor allocation is still open.
+        try{
+          if(await allocation.matchesMissingCopies(trial))missingCopies.set(trial,request.calibrationId);
+        }catch{ /* Missing optional comparison leaves the control unconfirmed. */ }
+        return trial;
+      }
       return allocation.qualify(trial);
     }finally{await allocation.close();}
   };

@@ -945,3 +945,25 @@ The new field is not a complete ingress or correlation grade. In the
 installed one-schedule example, all six subject trials observed two owned
 writes and the two healthy controls observed overlapping owned writes.
 Coverage remained incomplete and the overall verdict stayed inconclusive.
+
+Private CI [#35](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47375013180)
+passed all nine jobs on source `6913bafecd5973cc3579dd56af11dc5b950fbef4`,
+with exact development archive SHA-256
+`cdc15cb8d4d4ac4b87664bbdc2277d0f9c04830b643c604627d4e111f75b0b3a`.
+
+## Development check: missing attributed copies in the installed example
+
+Each canonical direction has a control that performs the usual two own-row
+writes, then omits the ticket from one operation's copied observations.
+The supervisor independently confirms both allowed responses, the full
+receiver stream, final owned rows and the other operation's intact copies
+against the exact terminal result. The control earns its expected
+`UNATTRIBUTED_EFFECT` diagnosis, not verified listener evidence. Other-attempt,
+cloned and duplicate-copy results cannot qualify.
+
+The installed one-schedule example completed 10 trials and 20 operations and
+retained 36 attributed receipts. Both healthy controls kept their bounded
+overlap observation. Both missing-ticket control trials remained inconclusive
+and emitted no listener observation. This does not prove balanced association
+detection; ingress, correlation and the overall suite verdict did not
+become complete. No real tenant data are involved.
