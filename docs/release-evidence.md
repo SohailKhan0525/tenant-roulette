@@ -11,7 +11,7 @@
 | Owner-approved substitute for historical comparison | passed on Linux | Independent synthetic control, calibration, witness replay and retained observations. No historical exploit attempted. |
 | Positive checkpoints before drain and disposal | passed on Linux | The worker waits until the supervisor validates and acknowledges each checkpoint before resuming. |
 | Evidence streaming and lifecycle | incomplete | Only two bounded positive checkpoints, not a complete event stream. Broader evidence coverage and Windows process-tree verification are still required. |
-| Maintained application integration | partial | Pallets Flaskr author-update fixture passed three integration tests. It does not cover real tenant-wide authority or confidentiality; those remain open. |
+| Maintained application integration | bounded evidence | Kanboard v1.2.58 verified real private-project ownership and ordinary edits; production coverage and full calibration remain open. |
 | Public GitHub and npm release | not published | 1.0 verification and exact npm publication approval are outstanding. |
 
 Small local reference benchmark: 13.16 ms median, 19.34 ms p95, 30 samples after 10 warmups, Node 24/Linux. Each completed six trials, 12 operations, 24 receipts, and two matched schedules. This is not the full benchmark matrix.
@@ -190,3 +190,21 @@ The interval resamples the 40 within-pair differences 25,000 times and uses empi
 [Run #6](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47312238494) at private commit `80e28ac551b59654f2f3538c06ceaa95a5b471d3` passed all nine standard jobs. Linux x64 and macOS arm64 passed all 82 tests per job; Windows x64 passed 81 with the intentional POSIX-signal skip. The setup recovery test ran on all nine jobs. All jobs installed their 86-file development package offline and matched the expected SHA-256 `9525ff0e64acddaeb37b4322893e190923929857210af668aa7e7f9e3a3558d1`. This is not an exact 1.0 package result.
 
 Independent application attempts: the pinned Payload example did not install with its frozen lockfile. Official Gitea and Forgejo vendor-signature requests were unavailable, so no binary was executed and no app behavior was inferred. These are separate from the successful maintained-library and author-ownership fixtures above.
+
+## Maintained application: Kanboard private projects
+
+The pinned [Kanboard integration](../fixtures/kanboard/README.md) ran the
+unmodified v1.2.58 application against a private SQLite store on loopback.
+Two ordinary accounts, neither an application administrator, each managed
+one private project. Only ordinary own-project task edits were performed.
+Independent readback confirmed task content, private-project ownership and
+stored membership after each successful request. The observed and
+unobserved runs produced the same outcomes and rows.
+
+The independent Linux reproduction completed two integration tests. The
+isolated CLI exercised both project directions: two schedules, six trials,
+12 operations and 24 receipts, zero incomplete trials. The suite verdict
+remains inconclusive without a full calibration corpus. This supports a
+maintained real application in the bounded workflow above, not a broad
+tenant confidentiality, concurrent observer, or application-security claim.
+The fixture adds no npm runtime dependency or distributable content.
