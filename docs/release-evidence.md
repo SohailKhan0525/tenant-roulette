@@ -638,3 +638,13 @@ repeat and variant for the exact declared protected operation. A missing or
 constant pointer, another operation's observed change, or omission does not
 earn credit for that projection. Direct and loopback controls use synthetic
 labels in ordinary responses. The overall report remains incomplete.
+
+[Run #20](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47342181805)
+passed seven cells. The Windows/Node 22 reader took 224 ms in the failing
+marked case and did not satisfy the 150 ms observation requirement; its
+disposal also failed. Windows/Node 24 hit the test harness's 30-second
+external watch before returning the beta test report. The next test harness
+runs the two SQLite-heavy files separately and sequentially. It gives their
+CLI subprocesses 125 seconds to return under the unchanged 120-second product
+budget. This changes neither product limits nor required assertions.
+The cause of the Windows disposal failure is not independently established.

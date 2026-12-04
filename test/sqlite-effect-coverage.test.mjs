@@ -32,7 +32,7 @@ test('only the independently calibrated notes scenario earns effect coverage',{s
         return s;
       }`);
     const run=spawnSync(process.execPath,['dist/cli.js','check',entry,'--max-schedules','1','--json'],
-      {encoding:'utf8',timeout:30000,maxBuffer:2*1024*1024});
+      {encoding:'utf8',timeout:125_000,maxBuffer:2*1024*1024});
     assert.ifError(run.error);
     assert.equal(run.status,4,run.stderr);
     const report=JSON.parse(run.stdout),[alpha,beta]=report.details.coverage;
@@ -61,7 +61,7 @@ test('beta-view needs its own fresh marker and all three other notes controls',{
         return s;
       }`);
     const run=spawnSync(process.execPath,['dist/cli.js','check',entry,'--max-schedules','1','--json'],
-      {encoding:'utf8',timeout:30000,maxBuffer:2*1024*1024});
+      {encoding:'utf8',timeout:125_000,maxBuffer:2*1024*1024});
     assert.ifError(run.error);
     assert.equal(run.status,4,run.stderr);
     const report=JSON.parse(run.stdout);

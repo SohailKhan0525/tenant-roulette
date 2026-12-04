@@ -36,7 +36,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "pnpm build && node --test test/*.test.mjs",
+    "test": "pnpm build && node scripts/run-tests.mjs",
     "bench": "pnpm build && node bench/reference.mjs",
     "release:prepare": "pnpm test && node scripts/consumer-check.mjs"
   },

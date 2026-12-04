@@ -94,7 +94,7 @@ test('confirmed control-only notes cell discrepancy survives independent receipt
   }
 
   const cli=spawnSync(process.execPath,['dist/cli.js','check',entry.path,'--max-schedules','1','--json'],
-    {encoding:'utf8',timeout:30000,maxBuffer:2*1024*1024});
+    {encoding:'utf8',timeout:125_000,maxBuffer:2*1024*1024});
   assert.ifError(cli.error);
   assert.equal(cli.status,4,cli.stderr);
   const report=JSON.parse(cli.stdout),[calibration]=report.details.calibration;
@@ -134,7 +134,7 @@ test('a declared marker with the same gap diagnosis fails without its confirmed 
           }};
       }`);
     const run=spawnSync(process.execPath,['dist/cli.js','check',entry,'--max-schedules','1','--json'],
-      {encoding:'utf8',timeout:30000,maxBuffer:2*1024*1024});
+      {encoding:'utf8',timeout:125_000,maxBuffer:2*1024*1024});
     assert.ifError(run.error);
     assert.equal(run.status,4,run.stderr);
     const r=JSON.parse(run.stdout),[control]=r.details.calibration;
