@@ -73,6 +73,26 @@ test('worker stdout or stderr is private and bounded',async t=>{
   assert.doesNotMatch(JSON.stringify(trial),/private fixture log/u);
 });
 
+test('log limit after a valid checkpoint keeps the precise stop reason',async t=>{
+  const {path}=files(t,imports+`
+    export default function(){
+      const suite=fixtureSuite(),scenario=suite.scenarios[0],make=scenario.createFixture;
+      scenario.createFixture=ctx=>({...make(ctx),async drain(){
+        console.error('private fixture log'.repeat(20000));
+        await new Promise(()=>setInterval(()=>{},20));
+      }});
+      return suite;
+    }
+  `);
+  const trial=await makeIsolatedTrialRunner(path,1)(request,controls());
+  assert.equal(trial.status,'inconclusive');
+  assert.equal(trial.settled,2);
+  assert.equal(trial.final,undefined);
+  assert.equal(trial.dispose,'unknown');
+  assert.deepEqual(trial.findings,[{code:'LIMIT_REACHED',violation:false}]);
+  assert.doesNotMatch(JSON.stringify(trial),/private fixture log/u);
+});
+
 test('aborting an already-running trial prevents unbounded wait',async t=>{
   const {dir,path}=files(t,'');
   const marker=join(dir,'worker-started');
@@ -117,7 +137,7 @@ test('a revalidated local checkpoint survives a stuck disposal without inventing
   assert.equal(reviewed.status,'violation',JSON.stringify(reviewed.findings));
   assert.equal(reviewed.dispose,'unknown');
   assert.ok(reviewed.findings.some(x=>x.code==='FORBIDDEN_EFFECT'&&x.violation));
-  assert.ok(reviewed.findings.some(x=>x.code==='FIXTURE_ERROR'&&!x.violation));
+  assert.ok(reviewed.findings.some(x=>x.code==='SCHEDULE_MISMATCH'&&!x.violation));
 });
 
 test('direct findings from a completed schedule survive a stalled drain',async t=>{

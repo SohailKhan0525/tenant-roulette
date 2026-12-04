@@ -213,7 +213,8 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
     const role=request.calibrationId?'calibration':'subject';
     const recover=(stop:Trial):Trial&{adapter?:AdapterIdentity}=>checkpoint&&!invalidFrames
       ?{...checkpoint,dispose:'unknown',status:checkpoint.status==='violation'?'violation':stop.status,
-        findings:[...checkpoint.findings,{code:'FIXTURE_ERROR',violation:false},...stop.findings]}
+        findings:[...checkpoint.findings,...stop.findings.filter(f=>!checkpoint?.findings.some(
+          prior=>!prior.effect&&prior.code===f.code&&prior.violation===f.violation&&prior.operationId===f.operationId))]}
       :setup&&!invalidFrames
         ?{...stop,initial:'verified',initialState:setup.state,adapter:setup.adapter,dispose:'unknown'}
         :stop;

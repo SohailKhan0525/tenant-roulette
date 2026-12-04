@@ -1,16 +1,16 @@
 # tenant-roulette: development verification
 
-**Development only; not 1.0 or release ready.** Version 0.0.0-dev.2. The current Linux smoke archive has SHA-256 `9525ff0e64acddaeb37b4322893e190923929857210af668aa7e7f9e3a3558d1`.
+**Development only; not 1.0 or release ready.** Version 0.0.0-dev.2. The current Linux smoke archive has SHA-256 `fc7ecb185b94492d35ab1c556f39ab11c7ca74923b877c8499379f0fcd97ea0d`.
 
 | Requirement | State | Evidence |
 |---|---|---|
-| Current Linux tests | passed | 82/82 on Node 24.22.3 x64 with the new setup evidence frame. |
-| Cross-platform development matrix | passed with one documented Windows skip | Run #6 verified all nine combinations for the current development package. The exact 1.0 matrix remains pending. |
-| Packed consumer | passed for development | All nine jobs produced the same 86-file archive and installed it offline with scripts off. ESM, CJS dynamic import, types, schemas, CLI and example passed. |
+| Current Linux tests | passed | 84/84 on Node 24.22.3 x64, including the post-checkpoint log-limit case. |
+| Cross-platform development matrix | current archive pending | Run #6 verified its earlier development archive. Run #7 caught a macOS diagnostic discrepancy in the next revision. |
+| Packed consumer | passed for development | The current exact 86-file archive installed offline on Linux. ESM, CJS dynamic import, types, schemas, CLI and example passed. |
 | Fresh supervised process per trial | passed on Linux | Fresh state, source mismatch, watchdog and cancellation tested. |
 | Owner-approved substitute for historical comparison | passed on Linux | Independent synthetic control, calibration, witness replay and retained observations. No historical exploit attempted. |
 | Positive checkpoints before drain and disposal | passed on Linux | The worker waits until the supervisor validates and acknowledges each checkpoint before resuming. |
-| Evidence streaming and lifecycle | incomplete | Only two bounded positive checkpoints, not a complete event stream. Broader evidence coverage and Windows process-tree verification are still required. |
+| Evidence streaming and lifecycle | incomplete | Bounded setup and pre-drain or pre-dispose checkpoints are not a complete event stream. Broader evidence coverage and Windows process-tree verification are still required. |
 | Maintained application integration | bounded evidence | Kanboard v1.2.58 verified real private-project ownership and ordinary edits; production coverage and full calibration remain open. |
 | Public GitHub and npm release | not published | 1.0 verification and exact npm publication approval are outstanding. |
 
@@ -221,3 +221,14 @@ exits inside an operation before sending the checkpoint, no unsent receipts can
 be reported. A Linux CLI regression retained 12 completed operations and 24
 receipts across six incomplete trials and reported zero completed paired schedules.
 This is in-memory recovery at a phase boundary, not continuous or durable capture.
+
+
+Run [#7](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47314480742)
+caught a macOS/Node 24 race in which a checkpoint arrived before an oversized
+private log hit the limit. The recovery path incorrectly added an unrelated
+fixture error beside the limit reason. It now keeps the actual stop diagnostic
+and removes redundant generic diagnostics. A new test makes the log overflow
+after the checkpoint is acknowledged and verifies retained operations, missing
+final state, the exact limit reason and absence of leaked log content. Linux
+passed all 84 tests and the exact packed consumer smoke. This does not advance
+the published version.
