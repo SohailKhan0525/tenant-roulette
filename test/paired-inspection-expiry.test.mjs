@@ -94,15 +94,25 @@ test('expired paired inspection preserves the matched writes and releases owned 
     const lateTrial=report.details.trials.find(t=>t.id===lateControl.trialIds[0]);
     assert.equal(lateTrial.operationsSettled,2);
     assert.equal(lateTrial.receiptsObserved,4);
-    assert.equal(report.summary.observedOperations,77+lateTrial.operationsSettled);
-    assert.equal(report.summary.observedReceipts,126+lateTrial.receiptsObserved);
+    const omitControl=report.details.calibration.find(c=>c.caseId==='http-first-store-omit');
+    assert.equal(omitControl.status,'failed');
+    assert.equal(omitControl.trialIds.length,1);
+    const omitTrial=report.details.trials.find(t=>t.id===omitControl.trialIds[0]);
+    assert.deepEqual([omitTrial.verdict,omitTrial.operationsSettled,omitTrial.receiptsObserved,
+      omitTrial.drainStatus,omitTrial.disposeStatus],['inconclusive',2,3,'failed','verified']);
+    assert.equal(report.summary.observedOperations,77+lateTrial.operationsSettled+omitTrial.operationsSettled);
+    assert.equal(report.summary.observedReceipts,126+lateTrial.receiptsObserved+omitTrial.receiptsObserved);
     assert.equal(report.details.calibration.find(c=>c.caseId==='http-first-store-action').status,'failed');
     const rows=report.details.trials.filter(t=>t.scenarioId===paired.id && t.role!=='control');
     assert.deepEqual(rows.map(t=>t.verdict),trials.map(t=>t.status));
     assert.ok(rows.every(t=>t.listenerObservation===undefined && t.receiptsObserved===6 && t.operationsSettled===3));
     const wire=JSON.stringify(report);
     const bytes=Buffer.byteLength(wire);
-    assert.ok(bytes<=40960);
+    // Keep the prior fixture's ceiling, and separately bound the two new omission rows.
+    const omissionBytes=Buffer.byteLength(JSON.stringify(omitTrial))+
+      Buffer.byteLength(JSON.stringify(omitControl))+2;
+    assert.ok(omissionBytes<=2048);
+    assert.ok(bytes-omissionBytes<=40960);
     testContext.diagnostic(`paired trials=${rows.length} workers closed=${rows.length} listener slots rebound=${rows.length*3} report bytes=${bytes}`);
     assert.doesNotMatch(wire,/Synthetic [AB]|x-owned-attempt|127\.0\.0\.1|\/own-record|"(?:authorization|ports|ticket|receiverBinding)"/i);
   }

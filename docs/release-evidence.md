@@ -1174,3 +1174,18 @@ The control rejects absent, partial, reversed and wrongly assigned pairs,
 and copies without late flags. This gives the fixed diagnostic control
 credit only. Store and ingress coverage remain incomplete, and the
 overall canonical report remains inconclusive.
+
+## Development check: installed observer omission calibration
+
+Both ordinary authorized writes settle. The canonical supervisor retains
+the four genuine receiver receipts, matches its own latest readback and
+seal, and checks that the terminal observer report contains the exact
+first three receipts. The missing committed copy is linked to its own
+operation and sink. A copied terminal object, stale attempt, reordered
+or missing records, wrong operation, or unverified disposal cannot earn
+the observer-gap diagnosis.
+
+The observer's drain and final-state validation remain incomplete.
+This confirms the missing-copy diagnostic only, not an unexplained
+state change with a complete receipt stream. Store and ingress grades
+and the aggregate inconclusive verdict remain unchanged.

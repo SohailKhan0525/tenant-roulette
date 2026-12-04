@@ -258,11 +258,11 @@ try {
         {surfaceId:'correlation:loopback',status:scope.scenarioId==='http-paired'?'complete':'incomplete'}
       ]);
     }
-    assert.deepEqual(ownedReport.details.calibration.map(c=>[c.kind,c.status]),[['healthy','passed'],['missing-ticket','passed'],['foreign-data','passed'],['unauthorized-effect','passed'],['late-effect','passed'],['ticket-swap','passed'],['healthy','passed'],['missing-ticket','passed'],['foreign-data','passed'],['ticket-swap','passed'],['healthy','passed'],['missing-ticket','passed'],['ticket-swap','passed'],['ticket-swap','failed'],['foreign-data','passed'],['foreign-data','passed']]);
+    assert.deepEqual(ownedReport.details.calibration.map(c=>[c.kind,c.status]),[['healthy','passed'],['missing-ticket','passed'],['foreign-data','passed'],['unauthorized-effect','passed'],['sink-bypass','passed'],['late-effect','passed'],['ticket-swap','passed'],['healthy','passed'],['missing-ticket','passed'],['foreign-data','passed'],['ticket-swap','passed'],['healthy','passed'],['missing-ticket','passed'],['ticket-swap','passed'],['ticket-swap','failed'],['foreign-data','passed'],['foreign-data','passed']]);
     assert.equal(ownedReport.details.trials.filter(t=>t.listenerObservation==='two-own-writes').length,6);
     assert.equal(ownedReport.details.trials.filter(t=>t.listenerObservation==='two-overlapping-own-writes').length,8);
-    assert.equal(ownedReport.summary.trials,33);
-    assert.equal(ownedReport.summary.observedOperations,79);
+    assert.equal(ownedReport.summary.trials,34);
+    assert.equal(ownedReport.summary.observedOperations,81);
     const protectedSurfaces={
       'http-first':['response:alpha'],'http-second':['response:beta'],
       'http-paired':['response:first-save','response:second-save']
@@ -291,9 +291,14 @@ try {
     });
     assert.ok(affected.every(t=>t.verdict==='inconclusive' && !Object.hasOwn(t,'listenerObservation') &&
       t.operationsSettled===(t.scenarioId==='http-paired'?3:2) && t.disposeStatus==='verified' && t.drainStatus==='failed'));
-    assert.equal(ownedReport.summary.observedReceipts,124+affected.reduce((n,t)=>n+t.receiptsObserved,0));
-    assert.equal(ownedReport.summary.incompleteTrials,7);
-    assert.ok(ownedReport.details.trials.filter(t=>!affected.includes(t)).every(t=>t.drainStatus==='verified' && t.disposeStatus==='verified'));
+    assert.equal(ownedReport.summary.observedReceipts,127+affected.reduce((n,t)=>n+t.receiptsObserved,0));
+    assert.equal(ownedReport.summary.incompleteTrials,8);
+    const omission=ownedReport.details.calibration.find(c=>c.caseId==='http-first-store-omit');
+    assert.deepEqual([...omission.actualCodes].sort(),['CONTROL_FAILED','DRAIN_INCOMPLETE','OBSERVER_GAP']);
+    const omitted=ownedReport.details.trials.find(t=>omission.trialIds.includes(t.id));
+    assert.deepEqual([omitted.verdict,omitted.drainStatus,omitted.disposeStatus,omitted.receiptsObserved],
+      ['inconclusive','failed','verified',3]);
+    assert.ok(ownedReport.details.trials.filter(t=>t!==omitted && !affected.includes(t)).every(t=>t.drainStatus==='verified' && t.disposeStatus==='verified'));
     assert.ok(Buffer.byteLength(owned.stdout)<40960);
     assert.doesNotMatch(owned.stdout,/Synthetic [AB]|x-owned-attempt|127\.0\.0\.1|\/own-record|"(?:authorization|ports|ticket|receiverBinding)"/i);
     const examples=join(installed,'examples');

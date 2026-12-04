@@ -19,9 +19,9 @@ test('CLI runs sequential subjects and both healthy listener rendezvous',()=>{
   assert.equal(run.status,4);
   const r=JSON.parse(run.stdout);
   assert.equal(r.verdict,'inconclusive');
-  assert.equal(r.summary.trials,33);
-  assert.equal(r.summary.observedOperations,79);
-  assert.equal(r.summary.incompleteTrials,7);
+  assert.equal(r.summary.trials,34);
+  assert.equal(r.summary.observedOperations,81);
+  assert.equal(r.summary.incompleteTrials,8);
   const gaps=r.details.calibration.filter(c=>c.kind==='missing-ticket'||c.kind==='ticket-swap');
   assert.equal(gaps.length,7);
   assert.ok(gaps.every(c=>c.status===(c.caseId==='http-paired-duplicate-label'?'failed':'passed') && c.actualVerdict==='inconclusive' && c.actualCodes.includes(c.kind==='missing-ticket'?'UNATTRIBUTED_EFFECT':'RECEIVER_BINDING_MISMATCH')));
@@ -30,6 +30,10 @@ test('CLI runs sequential subjects and both healthy listener rendezvous',()=>{
       assert.equal(t.verdict,'violation');
       assert.equal(t.receiptsObserved,4);
       assert.equal(t.listenerObservation,undefined);
+      continue;
+    }
+    if(r.details.calibration.some(c=>c.caseId==='http-first-store-omit' && c.status==='passed' && c.trialIds.includes(t.id))){
+      assert.deepEqual([t.verdict,t.receiptsObserved,t.drainStatus,t.disposeStatus],['inconclusive',3,'failed','verified']);
       continue;
     }
     if(gaps.some(c=>c.trialIds.includes(t.id))){
@@ -456,5 +460,32 @@ test('terminal late pair needs the same allocated attempt and ordered post-settl
       t.events=changed;
       assert.equal(await a.compareStoreAction(t,true),false);
     }
+  }finally{await a.close();}
+});
+
+test('omitted commit requires exact terminal prefix and original attempt',async()=>{
+  const entry=await verifyEntry(ownedEntry),source=await verifyOwnedSource();
+  const operationIds=['alpha','beta'],calibrationId='http-first-store-omit';
+  const {scenario,definitionDigest}=describeTrial(suite(),'http-first',operationIds,calibrationId);
+  const signal=AbortSignal.timeout(15000),world=scenario.worlds.baseline;
+  const a=await allocateWrites(scenario,world,signal);
+  try{
+    const runner=makeIsolatedTrialRunner(entry.path,3,source.digest,a.inspect,
+      {id:a.grant.attempt,entryDigest:entry.entryDigest,ownedWrite:a.grant});
+    const t=await runner({scenarioId:scenario.id,operationIds,world:'baseline',calibrationId,definitionDigest,
+      expectedSetup:describeSetup(scenario,world),expectedAdapter:scenario.sinks[0].adapter,
+      limits:resolveLimits({lateObservationMs:0}),schedule:{strategy:'sequential',seed:3}},signal);
+    assert.equal(await a.compareOmittedCommit(t),true);
+    assert.equal(await a.compareOmittedCommit({...t}),false);
+    const events=t.events;
+    const other=await allocateWrites(scenario,world,signal);
+    try{assert.equal(await other.compareOmittedCommit(t),false);}finally{await other.close();}
+    for(const changed of [[],events.slice(1),[events[1],events[0],events[2]],
+      events.map((e,i)=>i===2?{...e,op:scenario.operations[0]}:e)]){
+      t.events=changed;
+      assert.equal(await a.compareOmittedCommit(t),false);
+    }
+    t.events=events;t.dispose='unknown';
+    assert.equal(await a.compareOmittedCommit(t),false);
   }finally{await a.close();}
 });

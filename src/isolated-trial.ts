@@ -255,7 +255,7 @@ export function makeIsolatedTrialRunner(suiteFile:string,seed:number,sourceDiges
       const encoded=JSON.stringify(payload);
       if(Buffer.byteLength(encoded)>requestCap) return emptyTrial('inconclusive','LIMIT_REACHED');
       return await supervise(encoded,request,signal,payload.attempt,inspection,
-        !!allocation?.ownedWrite && ['http-first-store-late-pair','http-first-store-action',request.scenarioId+'-missing-ticket',request.scenarioId+'-label-exchange',request.scenarioId+'-duplicate-label'].includes(request.calibrationId??''));
+        !!allocation?.ownedWrite && ['http-first-store-omit','http-first-store-late-pair','http-first-store-action',request.scenarioId+'-missing-ticket',request.scenarioId+'-label-exchange',request.scenarioId+'-duplicate-label'].includes(request.calibrationId??''));
     } catch {return emptyTrial('error','FIXTURE_ERROR');}
   };
 }
