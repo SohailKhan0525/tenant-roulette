@@ -29,3 +29,21 @@ This was a dev artifact, not the release artifact. The Windows tarballs shared o
 Run [#3](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47186372303), commit `5fdf39664b2810a5fb778df00d1c5fc35c5e4233`: all 61 tests and packed consumer checks passed in all nine jobs. Each runner packed byte-identical dev.2 archives, verified by npm's matching SHA-512 integrity. The matching locally packed archive has SHA-256 `c4cb14554f9b2e1e6b9608425c91cba525b46bcd814fb2c2dffc8da511b46778`. This verifies reproducibility for the tested development commit, not 1.0.
 
 The consumer check can also accept the exact candidate: `node scripts/consumer-check.mjs --tarball ./package.tgz --sha256 <64-lowercase-hex>`. This path checks the digest, inspects the file without scripts or network and installs that same verified copy. On Linux, the matching dev archive passed and an incorrect digest was rejected before installation.
+
+## Checkpoint retention and measured benchmarks
+
+The worker now emits a bounded positive-evidence checkpoint before drain as well as before disposal. The supervisor still independently classifies the observed facts. A stalled drain does not erase a previously observed direct finding or become paired-world proof. No complete live evidence stream, acknowledged delivery, or Windows process-tree guarantee is claimed.
+
+Reproduce with `pnpm build && node bench/verification.mjs`. Raw samples and work counts: [Linux benchmark run](../bench/recorded-linux-node24.json).
+
+Host: v24.22.3; linux/x64; AMD EPYC 9V74 80-Core Processor; 10 warm-ups and 30 measured samples per workload.
+
+| Workload | Median (ms) | p95 (ms) |
+| --- | ---: | ---: |
+| small manifest validation | 0.34 | 1.01 |
+| 16 scenarios × 32 operations validation | 7.84 | 36.94 |
+| direct receipt classifier at 32 operations / 4096 receipts | 40.48 | 91.12 |
+| synthetic projection regression and reduction | 26.22 | 30.32 |
+| replay one synthetic projection regression | 7.87 | 8.99 |
+
+The receipt classifier is not the full suite/pair comparator. Omitted receipt control fails as expected. These are synthetic component measurements, not HTTP overhead, memory-lifecycle, or maintained-integration evidence.

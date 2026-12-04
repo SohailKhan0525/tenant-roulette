@@ -56,8 +56,8 @@ async function run():Promise<Record<string,unknown>>{
     }
     if(abort.signal.aborted) return {kind:'cancelled'};
     const result=await runTrial(manifest.scenario,manifest.scenario.worlds[request.world],limits,abort.signal,
-      request.schedule,request.expectedAdapter,request.expectedDigests,async trial=>{
-        const frame=encode({kind:'checkpoint',trial:portable(trial)});
+      request.schedule,request.expectedAdapter,request.expectedDigests,async (stage,trial)=>{
+        const frame=encode({kind:'checkpoint',stage,trial:portable(trial)});
         if(Buffer.byteLength(frame)>profileCaps.workerFrameBytes) return;
         seq++;
         // Wait only outside the subject callbacks. No callback carries an acknowledgment

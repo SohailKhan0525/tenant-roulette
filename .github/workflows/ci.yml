@@ -2,6 +2,11 @@ name: CI
 
 on:
   workflow_dispatch:
+    inputs:
+      expected_sha256:
+        description: Exact candidate tarball SHA-256 (optional)
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -43,4 +48,6 @@ jobs:
       - name: Build and run tests
         run: pnpm test
       - name: Inspect, install, and exercise the packed npm artifact
+        env:
+          TENANT_ROULETTE_EXPECT_SHA256: ${{ inputs.expected_sha256 }}
         run: node scripts/consumer-check.mjs

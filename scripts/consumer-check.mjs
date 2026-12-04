@@ -14,6 +14,9 @@ assert(args.length === 0 || (args.length === 4 && args[0] === '--tarball' &&
   args[2] === '--sha256' && /^[a-f0-9]{64}$/u.test(args[3])),
   'Usage: node scripts/consumer-check.mjs [--tarball <local.tgz> --sha256 <hex>]');
 const exact = args.length === 0 ? undefined : {path: resolve(args[1]), digest: args[3]};
+const expectedRepack = process.env.TENANT_ROULETTE_EXPECT_SHA256 || undefined;
+assert(expectedRepack === undefined || /^[a-f0-9]{64}$/u.test(expectedRepack),
+  'Expected a lowercase SHA-256 digest from the workflow.');
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const manifest = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8'));
@@ -66,6 +69,7 @@ try {
   const tarball = requestedTarball ?? resolve(temp, pack.filename);
   const packedBytes = readFileSync(tarball);
   const sha256 = createHash('sha256').update(packedBytes).digest('hex');
+  if (expectedRepack !== undefined) assert.equal(sha256, expectedRepack, 'Packed SHA-256 mismatch.');
   assert.equal('sha512-' + createHash('sha512').update(packedBytes).digest('base64'), pack.integrity);
   assert.equal(pack.name, manifest.name);
   assert.equal(pack.version, manifest.version);

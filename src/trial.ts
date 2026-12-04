@@ -8,6 +8,7 @@ import type {AdapterIdentity, Decision, Fixture, JsonValue, Outcome, RunLimits,
   ScenarioSpec, SinkSeal, StateSnapshot, Verdict, World} from './types.js';
 
 type Verification = 'verified'|'failed'|'unknown'|'not-run';
+export type TrialCheckpoint = 'before-drain'|'before-dispose';
 export interface Trial {
   status: Verdict;
   initial: Verification;
@@ -54,7 +55,7 @@ const cloneOutcome=(value:unknown,maxBytes:number):Outcome=>{
 export async function runTrial(scenario:ScenarioSpec, world:World, limits:RunLimits,
     signal:AbortSignal, schedule:Pick<ScheduleOptions,'strategy'|'seed'|'replay'>,
     requiredAdapter?:AdapterIdentity,expectedDigests?:Readonly<Record<string,string>>,
-    retainBeforeDispose?:(trial:Trial&{adapter?:AdapterIdentity})=>Promise<void>):Promise<Trial & {adapter?:AdapterIdentity}> {
+    retainEvidence?:(stage:TrialCheckpoint,trial:Trial&{adapter?:AdapterIdentity})=>Promise<void>):Promise<Trial & {adapter?:AdapterIdentity}> {
   const startedAt=Date.now();
   const timeLeft=()=>limits.trialTimeoutMs-(Date.now()-startedAt);
   const bus=collectors(scenario,limits);
@@ -66,6 +67,14 @@ export async function runTrial(scenario:ScenarioSpec, world:World, limits:RunLim
   let acquisition:Promise<Fixture>|undefined;
   const localAbort=new AbortController();
   const trialSignal=AbortSignal.any([signal,localAbort.signal]);
+  async function retain(stage:TrialCheckpoint, findings:Diagnosis[]){
+    if(!retainEvidence||!findings.some(f=>f.violation)) return;
+    const remaining=Math.min(200,timeLeft()-limits.disposeTimeoutMs);
+    if(remaining>0) try{
+      await bound(()=>retainEvidence(stage,{...result,findings,status:'violation',dispose:'unknown'}),remaining);
+    }catch{/* A failed send does not replace the worker's local adjudication. */}
+  }
+
   try {
     fixture=await bound(()=>{
       acquisition=Promise.resolve(scenario.createFixture({world,signal:trialSignal,observations:bus.observations}));
@@ -114,6 +123,15 @@ export async function runTrial(scenario:ScenarioSpec, world:World, limits:RunLim
           op.expectedOutcome.requiredDataPointers.some(p=>!projectJson(outcome.data,p).found))
         result.findings.push({code:'CONTROL_FAILED',operationId:op.id,violation:false});
     }
+    // Offer already observed direct findings before entering drain. No fixture
+    // callback waits for transport. The final paired comparison still needs
+    // complete schedule, drain and state readback evidence.
+    if(retainEvidence&&result.adapter) {
+      try {
+        await retain('before-drain',[...result.findings,...bus.issues,
+          ...classify(scenario,bus.events,bus.ingress,result.adapter.id)]);
+      }catch{/* Evidence is adjudicated again from the final facts. */}
+    }
     if (!trialSignal.aborted) try {
       let consistent=false;
       for (let attempt=0;attempt<2;attempt++) {
@@ -149,12 +167,7 @@ export async function runTrial(scenario:ScenarioSpec, world:World, limits:RunLim
       try {for (const item of classify(scenario,bus.events,bus.ingress,result.adapter.id)) result.findings.push(item);}
       catch {result.findings.push({code:'OBSERVER_GAP',violation:false});}
     }
-    if(retainBeforeDispose && result.findings.some(x=>x.violation)){
-      // Outside the application callbacks and before entering potentially stuck disposal.
-      const remaining=Math.min(200,timeLeft()-limits.disposeTimeoutMs);
-      if(remaining>0) try{await bound(()=>retainBeforeDispose({...result,status:'violation',dispose:'unknown'}),remaining);}
-      catch{/* Missing checkpoint does not change the local adjudication. */}
-    }
+    await retain('before-dispose',result.findings);
     localAbort.abort();
     if (!fixture && acquisition) {
       // A cooperative factory can still hand back a fixture after it loses the

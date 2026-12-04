@@ -119,3 +119,36 @@ test('a revalidated local checkpoint survives a stuck disposal without inventing
   assert.ok(reviewed.findings.some(x=>x.code==='FORBIDDEN_EFFECT'&&x.violation));
   assert.ok(reviewed.findings.some(x=>x.code==='FIXTURE_ERROR'&&!x.violation));
 });
+
+test('direct findings from a completed schedule survive a stalled drain',async t=>{
+  const {path}=files(t,imports+`
+    export default function(){
+      const suite=fixtureSuite();
+      const scenario=suite.scenarios[0];
+      const make=scenario.createFixture;
+      scenario.createFixture=ctx=>{
+        const fixture=make(ctx);
+        return {...fixture,async invoke(operation,obs){
+          const result=await fixture.invoke(operation,obs);
+          if(operation.operationId==='alpha') {
+            await fixture.invoke(operation,{...obs,recordIngress(){}});
+          }
+          return result;
+        },drain(){Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10000);}};
+      };
+      return suite;
+    }
+  `);
+  const limits=resolveLimits({trialTimeoutMs:1800,suiteTimeoutMs:2200,drainTimeoutMs:100,
+    disposeTimeoutMs:100,lateObservationMs:0});
+  const outcome=await makeIsolatedTrialRunner(path,1)({...request,limits},controls());
+  const {adjudicateCompletedTrial}=await import('../dist/adjudicate.js');
+  const scenario=fixtureSuite().scenarios[0];
+  const reviewed=adjudicateCompletedTrial(outcome,scenario,scenario.worlds.baseline,limits);
+  assert.equal(reviewed.status,'violation',JSON.stringify(reviewed.findings));
+  assert.equal(reviewed.dispose,'unknown');
+  assert.equal(reviewed.drain,'failed');
+  assert.equal(reviewed.final,undefined);
+  assert.ok(reviewed.findings.some(x=>x.code==='FORBIDDEN_EFFECT'&&x.violation));
+  assert.ok(reviewed.findings.some(x=>x.code==='DRAIN_INCOMPLETE'&&!x.violation));
+});

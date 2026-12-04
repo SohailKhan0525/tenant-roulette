@@ -9,7 +9,7 @@ import {cloneJson} from './json.js';
 import {profileCaps,resolveLimits} from './limits.js';
 import {verdicts} from './report.js';
 import type {TrialRequest,TrialRunner} from './trial-executor.js';
-import type {Trial} from './trial.js';
+import type {Trial,TrialCheckpoint} from './trial.js';
 import type {AdapterIdentity,Authority,FindingCode,Outcome,RunLimits,SinkSeal,Verdict} from './types.js';
 import {validateStateSnapshot} from './validation.js';
 import {workerFraming,WorkerFrameLimit} from './worker-framing.js';
@@ -46,7 +46,7 @@ const isCount=(x:unknown,max:number):x is number=>typeof x==='number'&&Number.is
 const isDigest=(x:unknown):x is string=>typeof x==='string'&&digest.test(x);
 const protocolError=()=>{throw Error('Invalid bounded worker envelope');};
 export const trialOutputCap=(limits:RunLimits):number=>Math.min(
-  profileCaps.workerBufferedBytes,limits.maxObservationBytesPerTrial);
+  profileCaps.workerBufferedBytes-2*profileCaps.workerFrameBytes-512,limits.maxObservationBytesPerTrial);
 
 export async function verifyEntry(input:string):Promise<{path:string;entryDigest:string}> {
   if(!local(input)||!moduleExtension.test(input)) return protocolError();
@@ -184,6 +184,7 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
     const resultPipe=child.stdio[3] as Readable;
     const limit=trialOutputCap(request.limits);
     let checkpoint:Trial&{adapter?:AdapterIdentity}|undefined;
+    let checkpointStage:TrialCheckpoint|undefined;
     let final:Record<string,unknown>|undefined;
     let sequence=0;
     let invalidFrames=false;
@@ -231,17 +232,21 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
     }
     const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
     const frames=workerFraming(Math.max(limit+256,profileCaps.workerFrameBytes),
-      limit+profileCaps.workerFrameBytes+512,2,line=>{
+      limit+2*profileCaps.workerFrameBytes+512,3,line=>{
         const frame:unknown=JSON.parse(decoder.decode(line));
         if(!rec(frame)||frame.version!==1||frame.attempt!==attempt||frame.role!==role||
            frame.seq!==sequence+1||final) return protocolError();
         sequence++;
         if(frame.kind==='checkpoint') {
-          if(sequence!==1||line.length>profileCaps.workerFrameBytes) return protocolError();
+          if(line.length>profileCaps.workerFrameBytes||
+             (frame.stage!=='before-drain'&&frame.stage!=='before-dispose')||
+             checkpointStage==='before-dispose'||checkpointStage===frame.stage) return protocolError();
           const candidate=decode(frame.trial,request);
-          if(candidate.status!=='violation'||candidate.dispose!=='unknown'||!candidate.initialState)
+          if(candidate.status!=='violation'||candidate.dispose!=='unknown'||!candidate.initialState||
+              frame.stage==='before-drain'&&(candidate.drain!=='not-run'||candidate.final!==undefined))
             return protocolError();
           checkpoint=candidate;
+          checkpointStage=frame.stage;
         }else{
           if(line.length>limit+256) return protocolError();
           final=frame;
