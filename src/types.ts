@@ -59,6 +59,7 @@ export interface EffectRule {
   readonly sinkId: SinkId;
   readonly action: string;
   readonly allowedActorIds: readonly ActorId[];
+  readonly allowedRecordKeys?: readonly string[];
   readonly allowedOwners: readonly Owner[];
   readonly attempted: CountRange;
   readonly committed: CountRange;

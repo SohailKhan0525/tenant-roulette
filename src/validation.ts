@@ -16,20 +16,20 @@ const encoder = new TextEncoder();
 function invalid(path: string, issue: string): never {
   throw new TenantRouletteError('INVALID_SUITE', `${path}: ${issue}`);
 }
-function record(value: unknown, path: string, fields?: readonly string[]): Record<string, unknown> {
+function record(value: unknown, path: string, fields?: readonly string[], optional?: string): Record<string, unknown> {
   if (value === null || typeof value !== 'object' || types.isProxy(value)) invalid(path, 'expected a plain record');
   const proto: unknown = Object.getPrototypeOf(value);
   if (proto !== Object.prototype && proto !== null) invalid(path, 'expected a plain record');
   const result: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
   for (const key of Reflect.ownKeys(value)) {
-    if (typeof key !== 'string' || blocked.has(key) || (fields && !fields.includes(key))) {
+    if (typeof key !== 'string' || blocked.has(key) || (fields && !fields.includes(key) && key !== optional)) {
       invalid(path, 'unexpected field');
     }
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (!descriptor || !('value' in descriptor) || !descriptor.enumerable) invalid(path, 'expected an enumerable data field');
     result[key] = descriptor.value;
   }
-  if (fields && Object.keys(result).length !== fields.length) invalid(path, 'required fields missing');
+  if (fields && Object.keys(result).length !== fields.length + Number(optional !== undefined && Object.hasOwn(result, optional))) invalid(path, 'required fields missing');
   return result;
 }
 function array<T>(value: unknown, path: string, max: number, parse: (v: unknown, p: string) => T, min = 0): readonly T[] {
@@ -168,11 +168,16 @@ function range(value: unknown, path: string): { readonly min: number; readonly m
   return freeze({ min, max });
 }
 function effect(value: unknown, path: string): EffectRule {
-  const r = record(value, path, ['id', 'sinkId', 'action', 'allowedActorIds', 'allowedOwners', 'attempted', 'committed']);
+  const r = record(value, path, ['id', 'sinkId', 'action', 'allowedActorIds', 'allowedOwners', 'attempted', 'committed'], 'allowedRecordKeys');
+  const restricted = Object.hasOwn(r, 'allowedRecordKeys');
+  if (restricted && (r.sinkId !== 'store' || (r.action !== 'read' && r.action !== 'write')))
+    invalid(path, 'record keys require a store read or write rule');
   return freeze({
     id: id(r.id, path), sinkId: id(r.sinkId, path), action: id(r.action, path),
     allowedActorIds: ids(r.allowedActorIds, path, 1, 1),
     allowedOwners: unique(array(r.allowedOwners, path, 128, owner), path, x => x.kind === 'actor' ? `actor:${x.actorId}` : `shared:${x.ruleId}`),
+    ...(restricted ? {allowedRecordKeys: unique(array(r.allowedRecordKeys, path, 128,
+      (key, p) => boundedString(key, p, 256), 1), path, key => key)} : {}),
     attempted: range(r.attempted, path), committed: range(r.committed, path),
   });
 }

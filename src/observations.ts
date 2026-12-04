@@ -203,6 +203,13 @@ export function classify(scenario:ScenarioSpec, events:readonly Event[],
     if (!rule) d('FORBIDDEN_EFFECT',true);
     else {
       if (!rule.allowedOwners.some(o=>equalJson(o,e.targetOwner))) d('FOREIGN_TARGET',true);
+      if (rule.allowedRecordKeys) {
+        const data=e.data;
+        const key=data && typeof data==='object' && !Array.isArray(data) && Object.hasOwn(data,'key')
+          ? (data as Record<string,unknown>).key : undefined;
+        if (typeof key!=='string' || !key.length) d('OBSERVER_GAP',false);
+        else if (!rule.allowedRecordKeys.includes(key)) d('FORBIDDEN_EFFECT',true);
+      }
       const counterKey=JSON.stringify([op.id,rule.id]);
       const counter=counts.get(counterKey)??{attempted:0,committed:0};
       if (++counter[e.stage]>rule[e.stage].max) d('FORBIDDEN_EFFECT',true);

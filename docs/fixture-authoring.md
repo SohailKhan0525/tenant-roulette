@@ -39,3 +39,11 @@ binding, persistent state readback, and drain coordination. The scoped local
 [Kanboard fixture](../fixtures/kanboard/README.md) records actual private-project
 updates and its limits; it does not establish coverage for all paths or a
 production deployment. See [scope](scope.md) and [release gates](release-gates.md).
+
+For a `read` or `write` rule on the sink named `store`, optional
+`allowedRecordKeys` restricts attempted and committed receiver receipts to
+exact matches of `data.key`. Supply 1–128 distinct nonempty strings of at
+most 256 UTF-8 bytes each. A missing, empty, or non-string key leaves an observer gap.
+An observed key outside the list yields `FORBIDDEN_EFFECT`. Omitting the
+field preserves owner-based matching. This rule grades observations and
+does not participate in request routing or service authorization.
