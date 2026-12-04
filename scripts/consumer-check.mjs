@@ -216,22 +216,30 @@ try {
     assert.equal(result.completed,false);
     assert.equal(result.summary.calibrationPassed,false);
     assert.equal(result.summary.completedSchedules,4);
-    assert.equal(result.details.calibration.length,8);
+    assert.equal(result.details.calibration.length,24);
     for(const scenario of ['first','second','http-first','http-second']){
       const controls=result.details.calibration.filter(c=>c.scenarioId===scenario);
       assert.deepEqual(controls.map(c=>[c.kind,c.status,c.actualVerdict]),[
         ['healthy','passed','no-violation-observed'],['missing-ticket','passed','inconclusive'],
+        ['ticket-swap','passed','inconclusive'],['sink-bypass','passed','inconclusive'],
+        ['unauthorized-effect','passed','violation'],['foreign-data','passed','violation'],
       ]);
       assert.ok(controls[1].actualCodes.includes('UNATTRIBUTED_EFFECT'));
       for(const control of controls){
-        assert.equal(control.trialIds.length,1);
-        const trial=result.details.trials.find(t=>t.id===control.trialIds[0]);
-        assert.equal(trial.role,'control');
-        assert.equal(trial.operationsSettled,2);
+        assert.ok(control.requiredCodes.every(code=>control.actualCodes.includes(code)));
+        assert.equal(control.trialIds.length,control.kind==='foreign-data'?3:1);
+        for(const id of control.trialIds){
+          const trial=result.details.trials.find(t=>t.id===id);
+          assert.equal(trial.role,'control');
+          assert.equal(trial.operationsSettled,2);
+        }
       }
       const coverage=result.details.coverage.find(c=>c.scenarioId===scenario);
-      for(const surface of [...coverage.authorityCoverage,...coverage.responseCoverage,...coverage.effectCoverage])
-        assert.equal(surface.status,'incomplete');
+      for(const surface of [...coverage.authorityCoverage,...coverage.responseCoverage,...coverage.effectCoverage]){
+        const exercised=surface.surfaceId.startsWith('correlation:')||
+          surface.surfaceId==='response:'+coverage.directedActorPair.protectedActorId;
+        assert.equal(surface.status,exercised?'complete':'incomplete');
+      }
     }
   }
 

@@ -37,6 +37,15 @@ function loopbackScenario(base){
     }};
 }
 
+// Changes apply to observations after the owned receiver has made its decision.
+function receiptControl(scenario, intercept){
+  return context=>{
+    const forward=(ticket,receipt)=>context.observations.recordEffect(ticket,receipt);
+    return scenario.createFixture({...context,observations:{...context.observations,
+      recordEffect:intercept(forward)}});
+  };
+}
+
 export default function calibrationSuite(){
   const suite=localSuite();
   const scenarios=[...suite.scenarios,...suite.scenarios.map(loopbackScenario)];
@@ -53,6 +62,35 @@ export default function calibrationSuite(){
             recordEffect(ticket,receipt){
               context.observations.recordEffect(receipt.receiverBinding==='alpha'?undefined:ticket,receipt);
             }}});
+        }},
+      {id:scenario.id+'-ticket-swap',scenarioId:scenario.id,kind:'ticket-swap',
+        surfaceIds:['correlation:'+surface],acceptableVerdicts:['inconclusive'],
+        requiredFindingCodes:['RECEIVER_BINDING_MISMATCH'],createFixture:receiptControl(scenario,forward=>{
+          let first;
+          return (ticket,receipt)=>{
+            first??=ticket;
+            forward(first,receipt);
+          };
+        })},
+      {id:scenario.id+'-unobserved-commit',scenarioId:scenario.id,kind:'sink-bypass',
+        surfaceIds:['effect:store'],acceptableVerdicts:['inconclusive'],
+        requiredFindingCodes:['OBSERVER_GAP'],createFixture:receiptControl(scenario,forward=>(ticket,receipt)=>{
+          if(receipt.stage!=='committed')forward(ticket,receipt);
+        })},
+      {id:scenario.id+'-synthetic-action',scenarioId:scenario.id,kind:'unauthorized-effect',
+        surfaceIds:['effect:store'],acceptableVerdicts:['violation'],
+        requiredFindingCodes:['FORBIDDEN_EFFECT'],createFixture:receiptControl(scenario,forward=>(ticket,receipt)=>{
+          forward(ticket,{...receipt,action:'calibrationLabel'});
+        })},
+      {id:scenario.id+'-projection',scenarioId:scenario.id,kind:'foreign-data',
+        surfaceIds:['response:'+scenario.worlds.protectedActorId],acceptableVerdicts:['violation'],
+        requiredFindingCodes:['PRIVATE_DATA_INFLUENCE'],async createFixture(context){
+          const fixture=await scenario.createFixture(context);
+          const label=context.world.id===scenario.worlds.baseline.id?'control-A':'control-B';
+          return {...fixture,async invoke(inv,operation){
+            const result=await fixture.invoke(inv,operation);
+            return inv.actorId===scenario.worlds.protectedActorId?{...result,data:label}:result;
+          }};
         }},
     ];
   });

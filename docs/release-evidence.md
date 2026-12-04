@@ -368,3 +368,19 @@ incomplete control trials and zero invalid trials. The offline consumer
 test executes the example from inside the installed development tarball.
 The controls are synthetic observations from owned fixtures, not a production
 audit or evidence of full per-surface calibration.
+
+## Expanded synthetic calibration
+
+The shipped example now runs six control types in each of the four scenarios.
+Twenty-four controls matched their expectations. The ordinary writes and
+receiver state were unchanged in direct-call and owned loopback HTTP fixtures,
+verified by the matched-control regression in both worlds. The controls use
+only synthetic copied metadata, missing observations, and canned projection
+outputs; they do not change real authorization or read another record.
+
+The Linux CLI completed 4/4 planned schedules, 44 trials, 88 observed
+operations, and 140 attributed receipts, with 12 incomplete control trials and
+zero invalid trials. The overall verdict remained inconclusive. Correlation
+and each direction's protected response reached coverage in the example;
+authority, receiver timing and the unprotected response within each direction
+did not. Those remain open rather than being inferred from adjacent controls.

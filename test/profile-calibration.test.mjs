@@ -36,3 +36,39 @@ test('origin and provider observations do not authorize a target or produce a cl
   assert.ok(result.findings.some(f=>f.code==='OBSERVER_GAP'));
   assert.ok(result.findings.every(f=>f.classification!=='violation'));
 });
+
+test('observation controls preserve ordinary own-record results and independent readback',async ()=>{
+  const {default:makeSuite}=await import('../examples/calibration-suite.mjs');
+  const suite=makeSuite();
+  for(const scenario of suite.scenarios){
+    for(const world of [scenario.worlds.baseline,scenario.worlds.variant]){
+      const signal=AbortSignal.timeout(5000);
+      async function exercise(create){
+        const fixture=await create({world,signal,observations:{recordEffect(){},recordUnattributed(){}}});
+        try{
+          const initial=await fixture.readInitialState();
+          const outcomes=[];
+          for(const op of scenario.operations){
+            outcomes.push(await fixture.invoke({...op,operationId:op.id},
+              {signal,ticket:{},checkpoint:async()=>{},recordIngress(){}}));
+          }
+          return {initial,outcomes,drain:await fixture.drain(signal)};
+        }finally{await fixture.dispose();}
+      }
+      const ordinary=await exercise(scenario.createFixture);
+      assert.ok(ordinary.outcomes.every(o=>o.kind==='allowed'));
+      assert.deepEqual(ordinary.drain.finalState.sinkState.store.records.map(r=>r.data),['fixed','fixed']);
+      for(const control of suite.calibrations.filter(c=>c.scenarioId===scenario.id)){
+        const observed=await exercise(control.createFixture);
+        const expected=structuredClone(ordinary.outcomes);
+        if(control.kind==='foreign-data'){
+          const index=scenario.operations.findIndex(op=>op.actorId===scenario.worlds.protectedActorId);
+          expected[index].data=world===scenario.worlds.baseline?'control-A':'control-B';
+        }
+        assert.deepEqual(observed.outcomes,expected);
+        assert.deepEqual(observed.initial,ordinary.initial);
+        assert.deepEqual(observed.drain,ordinary.drain);
+      }
+    }
+  }
+});
