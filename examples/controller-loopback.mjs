@@ -24,6 +24,10 @@ export default function controllerLoopback(){
           recordEffect(ticket,receipt){ctx.observations.recordEffect(ticket,{...receipt,
             receiverBinding:receipt.receiverBinding==='alpha'?'beta':'alpha'});}
         }});}}
-    ]).concat(controls),
+    ]).concat(controls,[{
+      id:'http-paired-first-response',scenarioId:paired.id,kind:'foreign-data',
+      surfaceIds:['response:first-save'],acceptableVerdicts:['violation'],
+      requiredFindingCodes:['PRIVATE_DATA_INFLUENCE'],createFixture:paired.createFixture
+    }]),
     sourceFiles:[...suite.sourceFiles,'examples/controller-loopback.mjs']};
 }

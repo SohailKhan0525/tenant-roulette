@@ -88,8 +88,8 @@ test('expired paired inspection preserves the matched writes and releases owned 
     assert.deepEqual(trials.map(t=>t.status),['no-violation-observed','inconclusive','no-violation-observed']);
     for(const key of ['events','responses','ingress','decisions','seals','final'])
       assert.deepEqual(trials[1][key],trials[0][key]);
-    assert.equal(report.summary.observedOperations,45);
-    assert.equal(report.summary.observedReceipts,62);
+    assert.equal(report.summary.observedOperations,54);
+    assert.equal(report.summary.observedReceipts,80);
     const rows=report.details.trials.filter(t=>t.scenarioId===paired.id && t.role!=='control');
     assert.deepEqual(rows.map(t=>t.verdict),trials.map(t=>t.status));
     assert.ok(rows.every(t=>t.listenerObservation===undefined && t.receiptsObserved===6 && t.operationsSettled===3));

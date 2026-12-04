@@ -5,18 +5,18 @@
 | Requirement | State | Evidence |
 |---|---|---|
 | Earlier Linux tests | passed | 84/84 on Node 24.22.3 x64, including the post-checkpoint log-limit case. |
-| Cross-platform development matrix | passed for tested development source | Run #18 passed all nine development jobs. The exact 1.0 candidate remains unbuilt. |
+| Cross-platform development matrix | passed for tested development source | [Run #40](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47384452901) passed all nine development jobs. The exact 1.0 candidate remains unbuilt. |
 | Packed consumer | passed for development | The earlier exact 86-file archive installed offline on Linux. ESM, CJS dynamic import, types, schemas, CLI and example passed. |
 | Fresh supervised process per trial | passed on Linux | Fresh state, source mismatch, watchdog and cancellation tested. |
 | Owner-approved substitute for historical comparison | passed on Linux | Independent synthetic control, calibration, witness replay and retained observations. No historical exploit attempted. |
 | Positive checkpoints before drain and disposal | passed on Linux | The worker waits until the supervisor validates and acknowledges each checkpoint before resuming. |
 | Evidence streaming and lifecycle | incomplete | Bounded setup and pre-drain or pre-dispose checkpoints are not a complete event stream. Broader evidence coverage and Windows process-tree verification are still required. |
 | Maintained application integration | bounded evidence | Kanboard v1.2.58 verified real private-project ownership and ordinary edits; production coverage and full calibration remain open. |
-| Public GitHub and npm release | not published | 1.0 verification and exact npm publication approval are outstanding. |
+| GitHub and npm release | public source, npm unpublished | The owner made GitHub public on December 4. Exact 1.0 verification and npm publication approval are outstanding. |
 
 Small local reference benchmark: 13.16 ms median, 19.34 ms p95, 30 samples after 10 warmups, Node 24/Linux. Each completed six trials, 12 operations, 24 receipts, and two matched schedules. This is not the full benchmark matrix.
 
-Nothing pushed publicly, published to npm or announced. The user has authorized making the finished repository public on SohailKhan0525 after verification.
+The public GitHub source is a development build. No version has been published to npm or announced.
 
 Additional details: [historical machine-readable verification](release-evidence.json), [trust boundary](scope.md), [research refresh](research-refresh.md).
 
@@ -1048,3 +1048,19 @@ installed-archive diagnostic measured roughly 19.3 KB of retained sample
 history in the prior harness. Removing that measurement overhead improves
 the diagnostic but is not a runtime memory fix. The long-run memory
 verification is still open.
+
+## Development check: one protected response projection
+
+The installed canonical CLI compares the same three-operation schedule in
+the baseline, baseline repeat, and variant. The package-owned control
+changes one fixed synthetic label on `response:first-save` only. The
+ordinary runs keep that response fixed. The test independently compares
+the normal writes, ingress records, row state, receipts, seals, and other
+responses. Missing, constant, or misplaced response observations do not
+qualify.
+
+Only this projection is complete in this example. The other response
+projections and ingress, correlation, and effect coverage remain
+incomplete. The canonical CLI still returns an overall inconclusive
+verdict. This control involves no real tenant data or previously known
+vulnerability.

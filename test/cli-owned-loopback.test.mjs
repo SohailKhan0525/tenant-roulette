@@ -18,8 +18,8 @@ test('CLI runs sequential subjects and both healthy listener rendezvous',()=>{
   assert.equal(run.status,4);
   const r=JSON.parse(run.stdout);
   assert.equal(r.verdict,'inconclusive');
-  assert.equal(r.summary.trials,19);
-  assert.equal(r.summary.observedOperations,45);
+  assert.equal(r.summary.trials,22);
+  assert.equal(r.summary.observedOperations,54);
   assert.equal(r.summary.incompleteTrials,7);
   const gaps=r.details.calibration.filter(c=>c.kind==='missing-ticket'||c.kind==='ticket-swap');
   assert.equal(gaps.length,7);
@@ -237,5 +237,52 @@ test('same principal, separate declared slots distinguish copied labels after bo
       assert.equal(t.final.sinkState.store.committedEffectIds.length,3);
       assert.deepEqual(t.final.sinkState.store.records.map(r=>[r.owner.actorId,r.data]),[['alpha','fixed'],['beta','fixed']]);
     }finally{await a.close();}
+  }
+});
+
+test('paired response control keeps the ordinary writes and rejects missing, constant or misplaced output',async()=>{
+  const entry=await verifyEntry(ownedEntry),identity=await verifyOwnedSource();
+  const ids=['first-save','second-save','beta'],challenge='http-paired-first-response';
+  const signal=AbortSignal.timeout(60000);
+  const ordinary=[],control=[];
+  for(const calibrationId of [undefined,challenge]){
+    const {scenario,definitionDigest}=describeTrial(suite(),'http-paired',ids,calibrationId);
+    const runs=calibrationId?control:ordinary;
+    for(const worldName of ['baseline','baseline','variant']){
+      const world=scenario.worlds[worldName],a=await allocateWrites(scenario,world,signal);
+      try{
+        const runner=makeIsolatedTrialRunner(entry.path,3,identity.digest,a.inspect,
+          {id:a.grant.attempt,entryDigest:entry.entryDigest,ownedWrite:a.grant});
+        const t=await runner({scenarioId:scenario.id,operationIds:ids,calibrationId,world:worldName,definitionDigest,
+          expectedSetup:describeSetup(scenario,world),expectedAdapter:scenario.sinks[0].adapter,
+          limits:resolveLimits({lateObservationMs:0}),schedule:runs.length?{replay:runs[0].decisions}:{strategy:'sequential',seed:3}},signal);
+        assert.equal(a.qualify(t,calibrationId).status,'no-violation-observed');
+        assert.equal(t.settled,3);
+        assert.equal(t.events.length,6);
+        assert.equal(t.responses.get(ids[0]).data,calibrationId?(worldName==='variant'?'sample-B':'sample-A'):'fixed');
+        if(calibrationId && worldName==='variant'){
+          const original=t.responses;
+          try{
+            for(const fault of ['missing','constant','misplaced']){
+              t.responses=new Map(original);
+              if(fault==='missing')t.responses.delete(ids[0]);
+              else t.responses.set(ids[0],{...original.get(ids[0]),data:'sample-A'});
+              if(fault==='misplaced')t.responses.set(ids[1],original.get(ids[0]));
+              assert.equal(a.qualify(t,calibrationId).status,'inconclusive',fault);
+            }
+          }finally{t.responses=original;}
+        }
+        runs.push(t);
+      }finally{await a.close();}
+    }
+  }
+  for(const [i,t] of control.entries()){
+    const ref=ordinary[i];
+    assert.deepEqual(t.decisions,ref.decisions);
+    assert.deepEqual(t.ingress,ref.ingress);
+    assert.deepEqual(t.final,ref.final);
+    assert.deepEqual(t.seals,ref.seals);
+    assert.deepEqual(t.events,ref.events);
+    for(const id of ids.slice(1))assert.deepEqual(t.responses.get(id),ref.responses.get(id));
   }
 });

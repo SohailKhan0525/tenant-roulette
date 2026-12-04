@@ -1,8 +1,9 @@
 # Publication checklist (not authorization to publish)
 
-The package is still a development build. Do not create a public repository,
-registry entry, tag, staged publication, release, or dist-tag from this
-document. Those are separate from testing. There is no publish workflow enabled.
+The GitHub repository is public, but the package is still a development
+build. Do not create a registry entry, tag, staged publication, release, or
+dist-tag from this document. Those are separate from testing. There is no
+publish workflow enabled.
 
 ## Before asking for approval
 
@@ -10,10 +11,10 @@ document. Those are separate from testing. There is no publish workflow enabled.
   authenticated owner session. A public registry 404 or an existing GitHub
   account does not establish either of those. Do not ask for a PAT, npm
   token, password, recovery code, or 2FA secret in chat.
-- Review the history and exact file list before changing GitHub visibility.
-  The destination is the owner's personal `SohailKhan0525/tenant-roulette`,
-  not a GitHub organization. Confirm the identity and private issue-reporting
-  route used in public metadata.
+- Review the exact release file list. The source is the owner's public
+  personal repository `SohailKhan0525/tenant-roulette`, not a GitHub
+  organization. Confirm the identity and private issue-reporting route used
+  in public metadata.
 - After engineering gates pass, generate **one** exact private review
   tarball. Present npm name, version, Git commit, tarball SHA-256, contents,
   test matrix, and any material limitation. Get explicit owner approval for

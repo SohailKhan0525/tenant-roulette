@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (private development)
+## Unreleased (development)
 
 - Added the bounded Node.js SDK and CLI for inspecting controlled synthetic
   fixtures through direct calls and an owned loopback HTTP adapter. Reports

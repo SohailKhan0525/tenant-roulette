@@ -39,7 +39,7 @@ export interface ListenerGrant {attempt:string;ports:number[];initial:StateSnaps
 interface Reply {result:Outcome;authority:Authority;effects:EffectReceipt[];drain:DrainReceipt}
 
 // This envelope is private transport. Only the underlying business outcome reaches invoke().
-export function workerFixture(grant:ListenerGrant,adapter:AdapterIdentity,omitCopiedTicket=false,paired=false):FixtureFactory {
+export function workerFixture(grant:ListenerGrant,adapter:AdapterIdentity,omitCopiedTicket=false,paired=false,controlId?:string):FixtureFactory {
   return ctx=>{
     const slots=layout(paired);
     const requests=new Set<ClientRequest>();
@@ -68,6 +68,11 @@ export function workerFixture(grant:ListenerGrant,adapter:AdapterIdentity,omitCo
         delivered+=2;
         last=drain;
         if(delivered===2)delivery.emit('first');
+        // Only the returned observation changes, after ordinary receipt delivery.
+        if(paired && controlId==='http-paired-first-response' && inv.operationId==='first-save'){
+          if(ctx.world.id==='base')return {...result,data:'sample-A'};
+          if(ctx.world.id==='variation')return {...result,data:'sample-B'};
+        }
         return result;
       },
       drain(){if(!last||delivered!==(paired?6:4))throw Error('Missing owned drain');return last;},
@@ -213,7 +218,7 @@ export async function allocateWrites(s:ScenarioSpec,world:World,signal:AbortSign
               pair.every(e=>e.receiverBinding===id);
           }) && shape;
       },
-      qualify(trial:Trial & {adapter?:AdapterIdentity}):typeof trial{
+      qualify(trial:Trial & {adapter?:AdapterIdentity},controlId?:string):typeof trial{
         confirmedWrites.delete(trial);
         if(trial.status!=='no-violation-observed')return trial;
         const drain=witnessed;
@@ -225,8 +230,10 @@ export async function allocateWrites(s:ScenarioSpec,world:World,signal:AbortSign
             const ingress=trial.ingress.get(id);
             const events=trial.events.filter(e=>e.op.id===id);
             const row=drain.finalState.sinkState.store?.records.find(r=>r.key===keys[actor]);
+            const challenge=paired && controlId==='http-paired-first-response' && id==='first-save';
+            const expected=challenge?(world.id===s.worlds.baseline.id?'sample-A':'sample-B'):'fixed';
             return row?.owner.kind==='actor' && row.owner.actorId===actor && row.data==='fixed' &&
-              equalJson(trial.responses.get(id),{kind:'allowed',code:'200',data:'fixed'}) && ingress?.length===1 && ingress[0]?.kind==='known' &&
+              trial.responses.has(id) && equalJson(trial.responses.get(id),{kind:'allowed',code:'200',data:expected}) && ingress?.length===1 && ingress[0]?.kind==='known' &&
               equalJson(ingress[0],authorities[i]) &&
               events.length===2 && bySlot[i]?.length===2 && events.every((e,j)=>!e.late&&equalJson(e.effect,bySlot[i]![j]));
           });
@@ -246,7 +253,7 @@ export function ownedWritesRunner(checked:IsolationSuite,seed:number,sourceDiges
   const runner:TrialRunner=async(request,signal)=>{
     const scenario=checked.scenarios.find(s=>s.id===request.scenarioId);
     if(!scenario || !['http-first','http-second','http-paired'].includes(scenario.id) ||
-       request.operationIds.join(',')!==layout(scenario.id==='http-paired').map(slot=>slot.id).join(',')||(request.calibrationId && ![scenario.id+'-healthy',scenario.id+'-missing-ticket',scenario.id+'-label-exchange',scenario.id+'-duplicate-label'].includes(request.calibrationId)))
+       request.operationIds.join(',')!==layout(scenario.id==='http-paired').map(slot=>slot.id).join(',')||(request.calibrationId && !(scenario.id==='http-paired' && request.calibrationId==='http-paired-first-response') && ![scenario.id+'-healthy',scenario.id+'-missing-ticket',scenario.id+'-label-exchange',scenario.id+'-duplicate-label'].includes(request.calibrationId)))
       return emptyTrial('inconclusive','OBSERVER_GAP');
     const active=AbortSignal.any([signal,AbortSignal.timeout(request.limits.trialTimeoutMs)]);
     const duplicate=request.calibrationId===scenario.id+'-duplicate-label';
@@ -269,7 +276,7 @@ export function ownedWritesRunner(checked:IsolationSuite,seed:number,sourceDiges
         }catch{ /* Missing optional comparison leaves the control unconfirmed. */ }
         return trial;
       }
-      return allocation.qualify(trial);
+      return allocation.qualify(trial,request.calibrationId);
     }finally{await allocation.close();}
   };
   ownedExecutors.add(runner);
