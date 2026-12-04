@@ -36,16 +36,36 @@ test('static report rows and the emergency reserve fit at the exact admission bo
   const atLimit=await run(minimum,cancelled);
   assert.equal(atLimit.verdict,'cancelled');
   assert.equal(calls,0);
-  for(const cap of [minimum,524288]){
-    const report=await run(cap);
+  const stopped=await run(minimum);
+  validateIsolationReport(stopped);
+  assert.equal(stopped.verdict,'inconclusive');
+  assert.equal(stopped.details.stopReason,'LIMIT_REACHED');
+  assert.equal(stopped.summary.trials,0);
+  assert.equal(calls,0);
+  assert.ok(Buffer.byteLength(JSON.stringify(stopped))<=minimum);
+
+  for(const cap of [524288,262144]){
+    if(cap===262144)suite.calibrations=suite.calibrations.slice(0,64);
+    const report=cap===524288?await run(cap):await runIsolationSuite(suite,{seed:1,
+      limits:{maxReportBytes:cap,maxSchedules:40,maxTrials:120,lateObservationMs:0}});
+    if(cap===262144){
+      assert.equal(report.details.stopReason,'LIMIT_REACHED');
+      assert.ok(report.summary.completedSchedules>0 && report.summary.completedSchedules<40);
+      assert.equal(report.completed,false);
+    }else assert.equal(report.summary.trials,3);
+    assert.equal(report.details.calibration.length,suite.calibrations.length);
     validateIsolationReport(report);
     assert.equal(report.verdict,'violation');
     assert.ok(Buffer.byteLength(JSON.stringify(report))<=cap);
     assert.ok(report.details.calibration.every(c=>c.status==='not-run'));
-    const finding=report.findings.find(f=>f.code==='PRIVATE_DATA_INFLUENCE');
-    assert.ok(finding?.evidenceIds.length);
-    assert.ok(finding.evidenceIds.every(id=>report.details.evidence.some(e=>e.id===id)));
+    const findings=report.findings.filter(f=>f.code==='PRIVATE_DATA_INFLUENCE');
+    assert.equal(findings.length,report.summary.completedSchedules);
+    assert.ok(findings.length>0);
+    for(const finding of findings){
+      assert.ok(finding.evidenceIds.length);
+      assert.ok(finding.evidenceIds.every(id=>report.details.evidence.some(e=>e.id===id)));
+    }
     assert.doesNotMatch(JSON.stringify(report),/inert-[vb]/);
   }
-  assert.equal(calls,6);
+  assert.ok(calls>3 && calls<123);
 });

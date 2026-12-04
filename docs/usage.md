@@ -89,3 +89,8 @@ aborted. Compatible pre-aborted checks return a cancelled report. The CLI has
 already loaded the selected module and obtained the suite declaration at this
 point. This static check covers declaration costs. Dynamic trial and proof
 records still require separate budgeting.
+
+During suite execution, pending mandatory rows stay charged until their actual
+rows enter the report. A statically compatible budget can therefore return
+`inconclusive` with `LIMIT_REACHED` and zero trial callbacks when the report
+envelope and emergency reserve leave no ordinary capacity.

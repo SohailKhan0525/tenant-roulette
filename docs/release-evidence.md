@@ -700,3 +700,13 @@ requires 65,536 bytes of emergency reserve. The regression checks both sides
 of the exact admission boundary independently, including a pre-aborted call.
 This is not dynamic work admission; the report may still need reservation
 for mandatory evidence added after preflight.
+
+Live admission now retains the byte charge of each pending calibration
+and coverage row until the actual row is emitted. The reproduced SDK
+case with 64 controls and 40 requested schedules now stays within its
+262,144-byte cap, stops with `LIMIT_REACHED`, and preserves every
+validated finding and evidence link. The same static-fit boundary can
+produce a valid zero-work incomplete report rather than spend the
+emergency reserve on ordinary trials. Mandatory proof from an individual
+admitted unit may still exceed the remaining room; a verified whole-unit
+bound, including replay, is a separate release requirement.
