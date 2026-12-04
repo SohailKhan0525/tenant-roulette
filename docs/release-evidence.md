@@ -710,3 +710,12 @@ produce a valid zero-work incomplete report rather than spend the
 emergency reserve on ordinary trials. Mandatory proof from an individual
 admitted unit may still exceed the remaining room; a verified whole-unit
 bound, including replay, is a separate release requirement.
+
+## Ownership fields in evidence summaries
+
+The report builds a new owner record with only a declared actor ID or a
+sharing rule registered on the finding's configured sink. Unknown or
+undeclared ownership is represented as null. This is a presentation-only
+projection, after classification. The test verifies known and unknown
+cases, synthetic unlisted properties, and unchanged finding diagnostics.
+It does not describe a verified disclosure on a real target.

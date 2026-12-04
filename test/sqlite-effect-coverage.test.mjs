@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 let sqlite=true;
@@ -52,8 +52,33 @@ test('beta-view needs its own fresh marker and all three other notes controls',{
   const source=new URL('./support/sqlite-both-directions.mjs',import.meta.url).href;
   for(const omit of [null,'sink-bypass','healthy','late-effect','unauthorized-effect','beta-marker']){
     const entry=join(dir,String(omit)+'.mjs');
-    writeFileSync(entry,`import suite,{notesMarkerControl as ids} from ${JSON.stringify(source)};
-      export {inspectedNotes} from ${JSON.stringify(source)};
+    const trace=entry+'.reader-';
+    writeFileSync(entry,`import suite,{inspectedNotes as allocate,notesMarkerControl as ids} from ${JSON.stringify(source)};
+      import {writeFileSync} from 'node:fs';
+      export function inspectedNotes(...args){
+        const reader=allocate(...args),index=ids.indexOf(args[2]);
+        if(index<0 || !reader.inspect)return reader;
+        let phase='allocated',start,end;
+        return {...reader,read(){const value=reader.read();phase='initial-read';return value;},
+          inspect(){
+            const first=start===undefined;
+            if(first)start=performance.now();
+            phase=first?'first-read-entered':'second-read-entered';
+            const value=reader.inspect();
+            phase=first?'first-read-returned':'second-read-returned';
+            if(!first)end=performance.now();
+            return value;
+          },
+          mark(){phase='mark-entered';reader.mark();phase='mark-returned';},
+          close(){
+            reader.close();
+            // Persist only after the optional handshake and real reader cleanup.
+            const span=end===undefined?null:end-start;
+            try{writeFileSync(${JSON.stringify(trace)}+index,JSON.stringify({phase,
+              span:span===null?'unavailable':span>=150?'at-least-150ms':'under-150ms'}));}
+            catch{/* A diagnostic write cannot affect calibration. */}
+          }};
+      }
       export const notesMarkerControl=${['beta-marker','sink-bypass'].includes(omit)?'ids[0]':'ids'};
       export default function(ctx){
         const s=suite(ctx);
@@ -71,11 +96,15 @@ test('beta-view needs its own fresh marker and all three other notes controls',{
         id:c.caseId,status:c.status,codes:c.actualCodes,trials:report.details.trials.filter(t=>c.trialIds.includes(t.id))
           .map(t=>[t.verdict,t.durationMs,t.initialStateStatus,t.drainStatus,t.disposeStatus,t.operationsSettled])
       }));
+      const path=trace+(scope.scenarioId==='alpha-view'?0:1);
+      const reader=existsSync(path)?JSON.parse(readFileSync(path,'utf8')):null;
       assert.deepEqual(scope.effectCoverage,[{surfaceId:'effect:notes',
-        status:scope.scenarioId==='alpha-view'||omit===null?'complete':'incomplete'}],JSON.stringify({omit,scenario:scope.scenarioId,controls}));
+        status:scope.scenarioId==='alpha-view'||omit===null?'complete':'incomplete'}],JSON.stringify({omit,scenario:scope.scenarioId,controls,reader}));
       assert.ok([...scope.authorityCoverage,...scope.responseCoverage].every(c=>c.status==='incomplete'));
     }
     if(omit===null){
+      for(const i of [0,1])
+        assert.equal(JSON.parse(readFileSync(trace+i,'utf8')).phase,'second-read-returned');
       assert.equal(report.details.calibration.length,8);
       assert.ok(report.details.calibration.every(c=>c.status==='passed'));
     }
