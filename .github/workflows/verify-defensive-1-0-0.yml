@@ -1,0 +1,50 @@
+name: Verify defensive 1.0.0 candidate
+
+on:
+  push:
+    branches: [ci-defensive-1-0-0]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  validate:
+    name: ${{ matrix.os }} / Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: ['22', '24', '26']
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 2144c2c911a105e128cc48c8317f3f7533dbebca
+      - name: Set up latest patched Node version
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          check-latest: true
+          package-manager-cache: false
+      - name: Install pinned pnpm without lifecycle scripts
+        run: |
+          package_manager="$(node -e 'const p = require("./package.json").packageManager; if (!/^pnpm@[0-9]+\.[0-9]+\.[0-9]+$/.test(p)) throw Error("Pin an exact pnpm version"); console.log(p)')"
+          npm install --global --ignore-scripts --no-audit --no-fund "$package_manager"
+          node --version
+          pnpm --version
+          node -p 'process.platform + "/" + process.arch'
+      - name: Install locked dependencies without lifecycle scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build and run tests
+        run: pnpm test
+      - name: Inspect, install, and exercise the packed npm artifact
+        env:
+          TENANT_ROULETTE_EXPECT_SHA256: '5f5c556448e5fb256967046ac553e174c884f2f9a13adad1ab714b6ce17cb761'
+        run: node scripts/consumer-check.mjs
