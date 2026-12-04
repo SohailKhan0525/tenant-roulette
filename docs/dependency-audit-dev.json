@@ -1,0 +1,47 @@
+{
+  "measuredAt": "2026-12-04",
+  "sourceCommit": "6b0b08241f9e2bbad7b85f512e1e390d59d41279",
+  "pnpm": "11.25.0",
+  "node": "24.22.3",
+  "scope": "root lockfile only; opt-in fixture dependencies are excluded",
+  "results": {
+    "prod": {
+      "exitCode": 0,
+      "report": {
+        "advisories": {},
+        "metadata": {
+          "vulnerabilities": {
+            "info": 0,
+            "low": 0,
+            "moderate": 0,
+            "high": 0,
+            "critical": 0
+          },
+          "dependencies": 0,
+          "devDependencies": 0,
+          "optionalDependencies": 0,
+          "totalDependencies": 0
+        }
+      }
+    },
+    "dev": {
+      "exitCode": 0,
+      "report": {
+        "advisories": {},
+        "metadata": {
+          "vulnerabilities": {
+            "info": 0,
+            "low": 0,
+            "moderate": 0,
+            "high": 0,
+            "critical": 0
+          },
+          "dependencies": 0,
+          "devDependencies": 3,
+          "optionalDependencies": 0,
+          "totalDependencies": 3
+        }
+      }
+    }
+  }
+}
