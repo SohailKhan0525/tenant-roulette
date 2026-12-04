@@ -4,7 +4,7 @@ import suite from '../examples/controller-loopback.mjs';
 import {makeIsolatedTrialRunner, verifyEntry} from '../dist/isolated-trial.js';
 import {resolveLimits} from '../dist/limits.js';
 import {classify} from '../dist/observations.js';
-import {allocateWrites, takeListenerObservation} from '../dist/owned-loopback.js';
+import {allocateWrites, matchesIngressBaseline, takeListenerObservation} from '../dist/owned-loopback.js';
 import {ownedEntry, verifyOwnedSource} from '../dist/owned-source.js';
 import {describeSetup, describeTrial} from '../dist/trial-executor.js';
 
@@ -32,6 +32,12 @@ test('copied ingress disagreement withholds independent listener confirmation', 
     assert.equal(trial.events.length, 4);
     const original = trial.ingress;
     const [beta] = original.get('beta');
+    const pair = trial.events.filter(event => event.op.id === 'beta').map(event => event.effect);
+    assert.ok(matchesIngressBaseline(scenario, 'beta', beta, pair, adapter));
+    assert.equal(matchesIngressBaseline(scenario, 'beta', beta, pair.slice(1), adapter), false);
+    const changedCommit = {...pair[1], authority: {...pair[1].authority,
+      principal: original.get('alpha')[0].principal}};
+    assert.equal(matchesIngressBaseline(scenario, 'beta', beta, [pair[0], changedCommit], adapter), false);
     trial.ingress = new Map(original).set('beta', [{...beta, principal: original.get('alpha')[0].principal}]);
     const findings = classify(scenario, trial.events, trial.ingress, adapter.id);
     assert.ok(findings.some(f => f.code === 'DISPATCH_MISMATCH' && f.operationId === 'beta' && !f.violation));

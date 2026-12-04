@@ -119,6 +119,20 @@ export function balancedLabels(original:EffectReceipt[][],copies:EffectReceipt[]
   });
 }
 
+// Compare observations from the owned listener and its receiver with the authorized plan.
+// The caller supplies originals from the current allocation, never worker-supplied receipts.
+export function matchesIngressBaseline(s:ScenarioSpec,id:string,listener:Authority|undefined,
+    pair:readonly EffectReceipt[]|undefined,adapter:AdapterIdentity):boolean {
+  const op=s.operations.find(operation=>operation.id===id);
+  const principal=s.actors.find(actor=>actor.id===op?.actorId)?.principal;
+  return principal!==undefined && op?.bindingKey===id && listener?.kind==='known' &&
+    equalJson(listener.principal,principal) && pair?.length===2 && pair.every((receipt,i)=>
+      receipt.sinkId==='store' && receipt.action==='write' && receipt.receiverBinding===id &&
+      receipt.stage===(i===0?'attempted':'committed') && receipt.authority.kind==='known' &&
+      equalJson(receipt.authority.principal,principal) &&
+      equalJson(receipt.authority.provenance,{source:'receiver',adapterId:adapter.id,surface:'effect:store'}));
+}
+
 export async function allocateWrites(s:ScenarioSpec,world:World,signal:AbortSignal,requireOverlap=false,exchangeLabels=false,duplicateLabel=false){
   const paired=s.id==='http-paired', slots=layout(paired),count=slots.length;
   const attempt=randomUUID(),servers:Server[]=[],ports:number[]=[];
@@ -330,6 +344,7 @@ export async function allocateWrites(s:ScenarioSpec,world:World,signal:AbortSign
             return row?.owner.kind==='actor' && row.owner.actorId===actor && row.data==='fixed' &&
               trial.responses.has(id) && equalJson(trial.responses.get(id),{kind:'allowed',code:'200',data:expected}) && ingress?.length===1 && ingress[0]?.kind==='known' &&
               equalJson(ingress[0],authorities[i]) &&
+              matchesIngressBaseline(s,id,authorities[i],bySlot[i],adapter) &&
               events.length===2 && bySlot[i]?.length===2 && events.every((e,j)=>!e.late&&equalJson(e.effect,bySlot[i]![j]));
           });
         if(matched){
