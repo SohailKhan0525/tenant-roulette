@@ -133,6 +133,34 @@ export function matchesIngressBaseline(s:ScenarioSpec,id:string,listener:Authori
       equalJson(receipt.authority.provenance,{source:'receiver',adapterId:adapter.id,surface:'effect:store'}));
 }
 
+// Only the fixed, fresh controller store uses this protocol: consecutive attempt/commit
+// pairs, a zero initial watermark, and one terminal seal for its entire journal.
+export function reconcilesOwnedStore(s:ScenarioSpec,initial:StateSnapshot,read:DrainReceipt,
+    receipts:readonly EffectReceipt[]):boolean {
+  const sink=s.sinks[0];
+  const slots=layout(s.id==='http-paired');
+  const end=2*slots.length;
+  const state=read.finalState.sinkState.store;
+  if(sink?.id!=='store' || initial.receiptWatermarks.store!==0 ||
+      initial.sinkState.store?.pendingWork!==0 || initial.sinkState.store.committedEffectIds.length!==0 ||
+      read.pendingWork!==0 || state?.pendingWork!==0 || receipts.length!==end ||
+      read.finalState.receiptWatermarks.store!==end ||
+      !equalJson(read.seals,[{sinkId:'store',throughReceiverSequence:end}]))return false;
+  const commits=new Set<string>();
+  const bindings=new Set<string>();
+  for(let i=0;i<end;i+=2){
+    const start=receipts[i]!,commit=receipts[i+1]!;
+    if(start.sinkId!=='store' || commit.sinkId!=='store' || start.stage!=='attempted' ||
+        commit.stage!=='committed' || start.receiverSequence!==i+1 || commit.receiverSequence!==i+2 ||
+        start.action!=='write' || commit.action!=='write' || start.effectId!==commit.effectId ||
+        commits.has(commit.effectId) || start.receiverBinding!==commit.receiverBinding ||
+        bindings.has(commit.receiverBinding) || !slots.some(slot=>slot.id===commit.receiverBinding))return false;
+    bindings.add(commit.receiverBinding);
+    commits.add(commit.effectId);
+  }
+  return reconcile(sink,initial,read.finalState,receipts.map(effect=>({effect})));
+}
+
 export async function allocateWrites(s:ScenarioSpec,world:World,signal:AbortSignal,requireOverlap=false,exchangeLabels=false,duplicateLabel=false){
   const paired=s.id==='http-paired', slots=layout(paired),count=slots.length;
   const attempt=randomUUID(),servers:Server[]=[],ports:number[]=[];
@@ -334,6 +362,7 @@ export async function allocateWrites(s:ScenarioSpec,world:World,signal:AbortSign
         const confirmation=confirmedDrainRead(trial);
         const matched=!signal.aborted && drain!==undefined && digest!==undefined && confirmation?.attempt===attempt && confirmation.digest===digest && !invalid && seen.size===count&&(!requireOverlap||overlapped) && effects.length===2*count && trial.events.length===2*count &&
           trial.events.every((event,i)=>equalJson(event.effect,effects[i])) &&
+          equalJson(trial.initialState,initial) && reconcilesOwnedStore(s,initial,drain,effects) &&
           equalJson(trial.final,drain.finalState)&&equalJson(trial.seals,drain.seals)&&
           slots.every(({id,actor},i)=>{
             const ingress=trial.ingress.get(id);

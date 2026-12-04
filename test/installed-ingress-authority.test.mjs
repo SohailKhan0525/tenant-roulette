@@ -4,7 +4,7 @@ import suite from '../examples/controller-loopback.mjs';
 import {makeIsolatedTrialRunner, verifyEntry} from '../dist/isolated-trial.js';
 import {resolveLimits} from '../dist/limits.js';
 import {classify} from '../dist/observations.js';
-import {allocateWrites, matchesIngressBaseline, takeListenerObservation} from '../dist/owned-loopback.js';
+import {allocateWrites, matchesIngressBaseline, reconcilesOwnedStore, takeListenerObservation} from '../dist/owned-loopback.js';
 import {ownedEntry, verifyOwnedSource} from '../dist/owned-source.js';
 import {describeSetup, describeTrial} from '../dist/trial-executor.js';
 
@@ -30,6 +30,27 @@ test('copied ingress disagreement withholds independent listener confirmation', 
     assert.deepEqual(trial.final.sinkState.store.records.map(r => [r.owner.actorId, r.data]),
       [['alpha', 'fixed'], ['beta', 'fixed']]);
     assert.equal(trial.events.length, 4);
+    const before = listener.grant.initial;
+    const after = {pendingWork: 0, finalState: trial.final, seals: trial.seals};
+    const journal = trial.events.map(event => event.effect);
+    assert.ok(reconcilesOwnedStore(scenario, before, after, journal));
+    assert.equal(reconcilesOwnedStore(scenario, before, {...after, seals: []}, journal), false);
+    assert.equal(reconcilesOwnedStore(scenario, before, after, journal.slice(1)), false);
+    assert.equal(reconcilesOwnedStore(scenario, before, after, journal.toReversed()), false);
+
+    // Separate owner-controlled comparator corpus. The marker never enters the listener.
+    const marker = {key: 'test-marker', owner: {kind: 'actor', actorId: 'alpha'}, data: 'idle'};
+    function readControlInventory(snapshot) {
+      const read = structuredClone(snapshot);
+      read.sinkState.store.records.push(structuredClone(marker));
+      return read;
+    }
+    const controlBefore = readControlInventory(before);
+    const readControl = () => ({...after, finalState: readControlInventory(trial.final)});
+    assert.ok(reconcilesOwnedStore(scenario, controlBefore, readControl(), journal));
+    marker.data = 'owner-calibration';
+    assert.equal(reconcilesOwnedStore(scenario, controlBefore, readControl(), journal), false);
+    assert.ok(reconcilesOwnedStore(scenario, before, after, journal));
     const original = trial.ingress;
     const [beta] = original.get('beta');
     const pair = trial.events.filter(event => event.op.id === 'beta').map(event => event.effect);

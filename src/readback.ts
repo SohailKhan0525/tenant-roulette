@@ -7,7 +7,7 @@ const provenance=(s:StateSnapshot,sink:SinkSpec)=>s.provenance.some(p=>
 export const independentState=(s:StateSnapshot,sinks:readonly SinkSpec[])=>sinks.every(x=>provenance(s,x));
 
 /** Reconcile the reference read/write protocol against the inspector's actual inventory. */
-export function reconcile(sink:SinkSpec,initial:StateSnapshot,final:StateSnapshot,all:readonly Event[]):boolean{
+export function reconcile(sink:SinkSpec,initial:StateSnapshot,final:StateSnapshot,all:readonly Pick<Event,'effect'>[]):boolean{
   const before=initial.sinkState[sink.id];
   const after=final.sinkState[sink.id];
   if(!before||!after||!provenance(initial,sink)||!provenance(final,sink)||
