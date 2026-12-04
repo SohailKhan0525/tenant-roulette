@@ -1064,3 +1064,19 @@ projections and ingress, correlation, and effect coverage remain
 incomplete. The canonical CLI still returns an overall inconclusive
 verdict. This control involves no real tenant data or previously known
 vulnerability.
+
+## Development check: four protected-actor response projections
+
+The installed canonical fixture now calibrates the protected actor's four
+response-data projections: the protected response in each ordinary direction
+and both responses from the same protected actor in the paired scenario.
+Each calibration repeats the baseline before running the variant against
+the same schedule. The synthetic label changes only in the selected response
+after the ordinary receipt delivery. Moving the second paired control's
+label change to the first save cannot grant coverage to the second save,
+even when the overall comparison still emits a response finding.
+
+The three changed-actor projections and the ingress, correlation and effect
+grades remain incomplete in this fixture. The overall verdict remains
+inconclusive. This is a development check on synthetic owned fixtures, not
+a claim about deployed applications.

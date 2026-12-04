@@ -253,22 +253,30 @@ try {
     assert.equal(ownedReport.verdict,'inconclusive');
     assert.equal(ownedReport.details.identity.sourceCoverage,'declared-files-and-lockfile');
     assert.ok(ownedReport.details.coverage.every(c=>c.authorityCoverage.every(s=>s.status==='incomplete')));
-    assert.deepEqual(ownedReport.details.calibration.map(c=>[c.kind,c.status]),[['healthy','passed'],['missing-ticket','passed'],['ticket-swap','passed'],['healthy','passed'],['missing-ticket','passed'],['ticket-swap','passed'],['healthy','passed'],['missing-ticket','passed'],['ticket-swap','passed'],['ticket-swap','failed'],['foreign-data','passed']]);
+    assert.deepEqual(ownedReport.details.calibration.map(c=>[c.kind,c.status]),[['healthy','passed'],['missing-ticket','passed'],['foreign-data','passed'],['ticket-swap','passed'],['healthy','passed'],['missing-ticket','passed'],['foreign-data','passed'],['ticket-swap','passed'],['healthy','passed'],['missing-ticket','passed'],['ticket-swap','passed'],['ticket-swap','failed'],['foreign-data','passed'],['foreign-data','passed']]);
     assert.equal(ownedReport.details.trials.filter(t=>t.listenerObservation==='two-own-writes').length,6);
-    assert.equal(ownedReport.details.trials.filter(t=>t.listenerObservation==='two-overlapping-own-writes').length,2);
-    assert.equal(ownedReport.summary.trials,22);
-    assert.equal(ownedReport.summary.observedOperations,54);
-    const response=ownedReport.details.calibration.find(c=>c.caseId==='http-paired-first-response');
-    assert.deepEqual(response.actualCodes,['PRIVATE_DATA_INFLUENCE']);
-    assert.equal(response.actualVerdict,'violation');
-    const triple=response.trialIds.map(id=>ownedReport.details.trials.find(t=>t.id===id));
-    assert.equal(triple.length,3);
-    assert.ok(triple.every(t=>t.verdict==='no-violation-observed' && t.operationsSettled===3 &&
-      t.receiptsObserved===6 && t.initialStateStatus==='verified' && t.disposeStatus==='verified' && t.drainStatus==='verified'));
-    for(const t of triple)assert.deepEqual(t.decisionTape,triple[0].decisionTape);
+    assert.equal(ownedReport.details.trials.filter(t=>t.listenerObservation==='two-overlapping-own-writes').length,8);
+    assert.equal(ownedReport.summary.trials,31);
+    assert.equal(ownedReport.summary.observedOperations,75);
+    const protectedSurfaces={
+      'http-first':['response:alpha'],'http-second':['response:beta'],
+      'http-paired':['response:first-save','response:second-save']
+    };
+    const controls=ownedReport.details.calibration.filter(c=>c.kind==='foreign-data');
+    assert.equal(controls.length,4);
+    for(const response of controls){
+      assert.deepEqual(response.actualCodes,['PRIVATE_DATA_INFLUENCE']);
+      assert.equal(response.actualVerdict,'violation');
+      const triple=response.trialIds.map(id=>ownedReport.details.trials.find(t=>t.id===id));
+      const count=response.scenarioId==='http-paired'?3:2;
+      assert.equal(triple.length,3);
+      assert.ok(triple.every(t=>t.verdict==='no-violation-observed' && t.operationsSettled===count &&
+        t.receiptsObserved===2*count && t.initialStateStatus==='verified' && t.disposeStatus==='verified' && t.drainStatus==='verified'));
+      for(const t of triple)assert.deepEqual(t.decisionTape,triple[0].decisionTape);
+    }
     for(const scope of ownedReport.details.coverage){
-      for(const surface of scope.responseCoverage)
-        assert.equal(surface.status,scope.scenarioId==='http-paired' && surface.surfaceId==='response:first-save'?'complete':'incomplete');
+      assert.deepEqual(scope.responseCoverage.filter(x=>x.status==='complete').map(x=>x.surfaceId),
+        protectedSurfaces[scope.scenarioId]);
       assert.ok(scope.effectCoverage.every(e=>e.status==='incomplete'));
     }
     assert.doesNotMatch(owned.stdout,/sample-[AB]/);
@@ -279,10 +287,10 @@ try {
     });
     assert.ok(affected.every(t=>t.verdict==='inconclusive' && !Object.hasOwn(t,'listenerObservation') &&
       t.operationsSettled===(t.scenarioId==='http-paired'?3:2) && t.disposeStatus==='verified' && t.drainStatus==='failed'));
-    assert.equal(ownedReport.summary.observedReceipts,74+affected.reduce((n,t)=>n+t.receiptsObserved,0));
+    assert.equal(ownedReport.summary.observedReceipts,116+affected.reduce((n,t)=>n+t.receiptsObserved,0));
     assert.equal(ownedReport.summary.incompleteTrials,7);
     assert.ok(ownedReport.details.trials.filter(t=>!affected.includes(t)).every(t=>t.drainStatus==='verified' && t.disposeStatus==='verified'));
-    assert.ok(Buffer.byteLength(owned.stdout)<32768);
+    assert.ok(Buffer.byteLength(owned.stdout)<40960);
     assert.doesNotMatch(owned.stdout,/Synthetic [AB]|x-owned-attempt|127\.0\.0\.1|\/own-record|"(?:authorization|ports|ticket|receiverBinding)"/i);
     const examples=join(installed,'examples');
     const original=join(examples,'controller-loopback.mjs');
@@ -304,7 +312,7 @@ try {
     assert.equal(ordinary.status,4);
     const copiedReport=JSON.parse(ordinary.stdout);
     assert.ok(copiedReport.details.trials.every(t=>!Object.hasOwn(t,'listenerObservation')));
-    assert.equal(copiedReport.summary.observedOperations,24);
+    assert.equal(copiedReport.summary.observedOperations,36);
     assert.ok(copiedReport.details.coverage.every(c=>c.missingEvidence.includes('Declared source identity could not be verified.')));
     writeFileSync(archivedLock,lockBytes);
     // A directory junction also works on ordinary unprivileged Windows accounts.

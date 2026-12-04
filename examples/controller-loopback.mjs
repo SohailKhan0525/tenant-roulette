@@ -17,17 +17,17 @@ export default function controllerLoopback(){
     requiredFindingCodes:i?[i===1?'UNATTRIBUTED_EFFECT':'RECEIVER_BINDING_MISMATCH']:[],createFixture:paired.createFixture}));
   return {...suite,id:'controller-loopback',scenarios:[...scenarios,paired],
     calibrations:scenarios.flatMap(s=>[
-      ...suite.calibrations.filter(c=>c.scenarioId===s.id && ['healthy','missing-ticket'].includes(c.kind)),
+      ...suite.calibrations.filter(c=>c.scenarioId===s.id && ['healthy','missing-ticket','foreign-data'].includes(c.kind)),
       {id:s.id+'-label-exchange',scenarioId:s.id,kind:'ticket-swap',surfaceIds:['correlation:loopback'],
         acceptableVerdicts:['inconclusive'],requiredFindingCodes:['RECEIVER_BINDING_MISMATCH'],
         createFixture(ctx){return s.createFixture({...ctx,observations:{...ctx.observations,
           recordEffect(ticket,receipt){ctx.observations.recordEffect(ticket,{...receipt,
             receiverBinding:receipt.receiverBinding==='alpha'?'beta':'alpha'});}
         }});}}
-    ]).concat(controls,[{
-      id:'http-paired-first-response',scenarioId:paired.id,kind:'foreign-data',
-      surfaceIds:['response:first-save'],acceptableVerdicts:['violation'],
+    ]).concat(controls,['first','second'].map(slot=>({
+      id:'http-paired-'+slot+'-response',scenarioId:paired.id,kind:'foreign-data',
+      surfaceIds:['response:'+slot+'-save'],acceptableVerdicts:['violation'],
       requiredFindingCodes:['PRIVATE_DATA_INFLUENCE'],createFixture:paired.createFixture
-    }]),
+    }))),
     sourceFiles:[...suite.sourceFiles,'examples/controller-loopback.mjs']};
 }

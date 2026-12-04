@@ -88,14 +88,14 @@ test('expired paired inspection preserves the matched writes and releases owned 
     assert.deepEqual(trials.map(t=>t.status),['no-violation-observed','inconclusive','no-violation-observed']);
     for(const key of ['events','responses','ingress','decisions','seals','final'])
       assert.deepEqual(trials[1][key],trials[0][key]);
-    assert.equal(report.summary.observedOperations,54);
-    assert.equal(report.summary.observedReceipts,80);
+    assert.equal(report.summary.observedOperations,75);
+    assert.equal(report.summary.observedReceipts,122);
     const rows=report.details.trials.filter(t=>t.scenarioId===paired.id && t.role!=='control');
     assert.deepEqual(rows.map(t=>t.verdict),trials.map(t=>t.status));
     assert.ok(rows.every(t=>t.listenerObservation===undefined && t.receiptsObserved===6 && t.operationsSettled===3));
     const wire=JSON.stringify(report);
     const bytes=Buffer.byteLength(wire);
-    assert.ok(bytes<=32768);
+    assert.ok(bytes<=40960);
     testContext.diagnostic(`paired trials=${rows.length} workers closed=${rows.length} listener slots rebound=${rows.length*3} report bytes=${bytes}`);
     assert.doesNotMatch(wire,/Synthetic [AB]|x-owned-attempt|127\.0\.0\.1|\/own-record|"(?:authorization|ports|ticket|receiverBinding)"/i);
   }

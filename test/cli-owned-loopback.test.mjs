@@ -18,8 +18,8 @@ test('CLI runs sequential subjects and both healthy listener rendezvous',()=>{
   assert.equal(run.status,4);
   const r=JSON.parse(run.stdout);
   assert.equal(r.verdict,'inconclusive');
-  assert.equal(r.summary.trials,22);
-  assert.equal(r.summary.observedOperations,54);
+  assert.equal(r.summary.trials,31);
+  assert.equal(r.summary.observedOperations,75);
   assert.equal(r.summary.incompleteTrials,7);
   const gaps=r.details.calibration.filter(c=>c.kind==='missing-ticket'||c.kind==='ticket-swap');
   assert.equal(gaps.length,7);
@@ -49,7 +49,7 @@ test('CLI runs sequential subjects and both healthy listener rendezvous',()=>{
   assert.throws(()=>validateIsolationReport(r));
   delete sample.listenerObservation;
   validateIsolationReport(r);
-  assert.ok(Buffer.byteLength(run.stdout)<32768);
+  assert.ok(Buffer.byteLength(run.stdout)<40960);
   assert.doesNotMatch(run.stdout,/Synthetic [AB]|x-owned-attempt|127\.0\.0\.1|\/own-record/);
 });
 
@@ -285,4 +285,31 @@ test('paired response control keeps the ordinary writes and rejects missing, con
     assert.deepEqual(t.events,ref.events);
     for(const id of ids.slice(1))assert.deepEqual(t.responses.get(id),ref.responses.get(id));
   }
+});
+
+test('a changed first-save projection cannot satisfy the second-save control',async()=>{
+  const {defineIsolationSuite,runWithTrialExecutor}=await import('../dist/index.js');
+  const {ownedWritesRunner}=await import('../dist/owned-loopback.js');
+  const checked=defineIsolationSuite(suite()),entry=await verifyEntry(ownedEntry),identity=await verifyOwnedSource();
+  const ordinary=ownedWritesRunner(checked,3,identity.digest,entry.entryDigest);
+  let exchanged=0;
+  const report=await runWithTrialExecutor(checked,{seed:3,limits:{maxSchedules:1,lateObservationMs:0}},async(req,signal)=>{
+    const t=await ordinary(req,signal);
+    if(req.calibrationId!=='http-paired-second-response')return t;
+    assert.equal(t.status,'no-violation-observed');
+    assert.equal(t.events.length,6);
+    // Shift only the grading input after the supervisor has reconciled the real writes.
+    const responses=new Map(t.responses);
+    responses.set('first-save',t.responses.get('second-save'));
+    responses.set('second-save',t.responses.get('first-save'));
+    exchanged++;
+    return {...t,responses};
+  });
+  assert.equal(exchanged,3);
+  const challenged=report.details.calibration.find(c=>c.caseId==='http-paired-second-response');
+  assert.equal(challenged.status,'failed');
+  assert.ok(challenged.actualCodes.includes('PRIVATE_DATA_INFLUENCE'));
+  const scope=report.details.coverage.find(s=>s.scenarioId==='http-paired');
+  assert.deepEqual(scope.responseCoverage.map(s=>[s.surfaceId,s.status]),[
+    ['response:first-save','complete'],['response:second-save','incomplete'],['response:beta','incomplete']]);
 });

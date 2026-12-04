@@ -34,6 +34,12 @@ const pairedIds=['first-save','second-save','beta'] as const;
 function layout(paired:boolean){
   return paired ? pairedIds.map((id,i)=>({id,actor:actors[i===2?1:0]})) : actors.map(actor=>({id:actor,actor}));
 }
+const responseControls=new Map([
+  ['http-first-projection',{scenario:'http-first',operation:'alpha'}],
+  ['http-second-projection',{scenario:'http-second',operation:'beta'}],
+  ['http-paired-first-response',{scenario:'http-paired',operation:'first-save'}],
+  ['http-paired-second-response',{scenario:'http-paired',operation:'second-save'}],
+]);
 const credentials=['Synthetic A','Synthetic B'] as const;
 export interface ListenerGrant {attempt:string;ports:number[];initial:StateSnapshot}
 interface Reply {result:Outcome;authority:Authority;effects:EffectReceipt[];drain:DrainReceipt}
@@ -69,7 +75,7 @@ export function workerFixture(grant:ListenerGrant,adapter:AdapterIdentity,omitCo
         last=drain;
         if(delivered===2)delivery.emit('first');
         // Only the returned observation changes, after ordinary receipt delivery.
-        if(paired && controlId==='http-paired-first-response' && inv.operationId==='first-save'){
+        if(responseControls.get(controlId??'')?.operation===inv.operationId){
           if(ctx.world.id==='base')return {...result,data:'sample-A'};
           if(ctx.world.id==='variation')return {...result,data:'sample-B'};
         }
@@ -230,7 +236,7 @@ export async function allocateWrites(s:ScenarioSpec,world:World,signal:AbortSign
             const ingress=trial.ingress.get(id);
             const events=trial.events.filter(e=>e.op.id===id);
             const row=drain.finalState.sinkState.store?.records.find(r=>r.key===keys[actor]);
-            const challenge=paired && controlId==='http-paired-first-response' && id==='first-save';
+            const challenge=responseControls.get(controlId??'')?.operation===id;
             const expected=challenge?(world.id===s.worlds.baseline.id?'sample-A':'sample-B'):'fixed';
             return row?.owner.kind==='actor' && row.owner.actorId===actor && row.data==='fixed' &&
               trial.responses.has(id) && equalJson(trial.responses.get(id),{kind:'allowed',code:'200',data:expected}) && ingress?.length===1 && ingress[0]?.kind==='known' &&
@@ -253,7 +259,7 @@ export function ownedWritesRunner(checked:IsolationSuite,seed:number,sourceDiges
   const runner:TrialRunner=async(request,signal)=>{
     const scenario=checked.scenarios.find(s=>s.id===request.scenarioId);
     if(!scenario || !['http-first','http-second','http-paired'].includes(scenario.id) ||
-       request.operationIds.join(',')!==layout(scenario.id==='http-paired').map(slot=>slot.id).join(',')||(request.calibrationId && !(scenario.id==='http-paired' && request.calibrationId==='http-paired-first-response') && ![scenario.id+'-healthy',scenario.id+'-missing-ticket',scenario.id+'-label-exchange',scenario.id+'-duplicate-label'].includes(request.calibrationId)))
+       request.operationIds.join(',')!==layout(scenario.id==='http-paired').map(slot=>slot.id).join(',')||(request.calibrationId && responseControls.get(request.calibrationId)?.scenario!==scenario.id && ![scenario.id+'-healthy',scenario.id+'-missing-ticket',scenario.id+'-label-exchange',scenario.id+'-duplicate-label'].includes(request.calibrationId)))
       return emptyTrial('inconclusive','OBSERVER_GAP');
     const active=AbortSignal.any([signal,AbortSignal.timeout(request.limits.trialTimeoutMs)]);
     const duplicate=request.calibrationId===scenario.id+'-duplicate-label';
