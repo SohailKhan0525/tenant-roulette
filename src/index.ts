@@ -1,3 +1,4 @@
+import {createDeadline} from './deadline.js';
 import {randomUUID} from 'node:crypto';
 import {equalJson} from './json.js';
 import {identifySources} from './identity.js';
@@ -85,12 +86,21 @@ async function replayImplementation(input:IsolationSuite,serialized:unknown,
 async function execute(suite:IsolationSuite,options:RunOptions,witness?:ReplayWitness,
     replayScenario?:ScenarioSpec,trialRunner?:TrialRunner,admitUntil?:number):Promise<IsolationReport>{
   const limits=resolveLimits(options.limits);
+  const deadline=createDeadline(limits.suiteTimeoutMs);
+  try {
+    return await executeWithDeadline(suite,options,limits,deadline.signal,witness,replayScenario,trialRunner,admitUntil);
+  } finally {
+    deadline.dispose();
+  }
+}
+
+async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limits:RunLimits,deadline:AbortSignal,
+    witness?:ReplayWitness,replayScenario?:ScenarioSpec,trialRunner?:TrialRunner,admitUntil?:number):Promise<IsolationReport>{
   const seed=options.seed??1;
   if(!Number.isSafeInteger(seed)||seed<0||seed>0xffffffff)
     throw new TenantRouletteError('INVALID_SUITE','Seed must be an unsigned 32-bit integer.');
   const start=Date.now();
   const runId=randomUUID();
-  const deadline=AbortSignal.timeout(limits.suiteTimeoutMs);
   const signal=options.signal?AbortSignal.any([options.signal,deadline]):deadline;
   const identity=await identifySources(suite);
   if(witness&&(!identity.verified||identity.digest!==witness.sourceDigest)) return replayError();

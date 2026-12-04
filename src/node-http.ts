@@ -1,3 +1,4 @@
+import {createDeadline} from './deadline.js';
 import { randomUUID } from 'node:crypto';
 import {
   createServer, request as localRequest, validateHeaderName, validateHeaderValue,
@@ -222,7 +223,6 @@ export async function createLoopbackHttpFixture(options: LoopbackHttpFixtureOpti
       if (error instanceof LoopbackFixtureError) throw error;
       throw fixtureError('route callback failed');
     }
-    const signal = AbortSignal.any([context.signal, AbortSignal.timeout(IO_TIMEOUT)]);
     const nonce = randomUUID();
     let finishObservation!: () => void;
     const observed = new Promise<void>(resolve => { finishObservation = resolve; });
@@ -230,7 +230,9 @@ export async function createLoopbackHttpFixture(options: LoopbackHttpFixtureOpti
       context, method: plan.method, path: plan.path, claimed: false, observed, finishObservation,
     };
     pending.set(nonce, entry);
+    const deadline = createDeadline(IO_TIMEOUT);
     try {
+      const signal = AbortSignal.any([context.signal, deadline.signal]);
       const outcome = await new Promise<Outcome>((resolve, reject) => {
         const req = localRequest({
           protocol: 'http:', hostname: HOST, port, family: 4, agent: false,
@@ -282,6 +284,7 @@ export async function createLoopbackHttpFixture(options: LoopbackHttpFixtureOpti
       await abortable(observed, signal);
       return outcome;
     } finally {
+      deadline.dispose();
       pending.delete(nonce);
     }
   }

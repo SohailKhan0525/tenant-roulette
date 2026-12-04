@@ -451,3 +451,25 @@ no-unexplained-growth gate. Investigation is required.
 heap, RSS, and resources for each sampled phase. The benchmark does not
 measure arbitrary user fixture process trees or prove absence of transient
 resource retention.
+
+## Owned deadlines and residual memory growth
+
+In 100 synthetic loopback cycles, the pre-change process gained 1,300
+unreferenced Timeout and AbortSignal objects, one suite timer and 12 request
+timers per cycle. The patched measurement showed zero net growth in either
+class. These unreferenced timers were not represented in the earlier resource
+counter samples. Their owners now release them in `finally`; expiration still
+uses TimeoutError and the caller's cancellation remains active.
+
+The replacement regression uses public timer functions, recording exactly
+13 long-lived deadlines for the six-trial example, and requires each to be
+cleared. A separate test checks that a retained deadline expires with the
+expected reason while a released deadline does not abort.
+
+In a second 300-cycle Linux check, the direct heap slope fell from 1,811 to
+1,131 bytes/cycle; loopback fell from 11,097 to 1,617 bytes/cycle. This is a
+linear fit over the 61 post-GC samples, not an assertion that heap growth
+stopped. Both runs verified six trials, 12 operations and 24 receipts per
+cycle. The [patched samples](../bench/recorded-owned-deadlines-linux-node24.json)
+record unchanged work and the smaller remaining slope. The
+no-unexplained-growth release gate is still open.
