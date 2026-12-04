@@ -178,7 +178,7 @@ function gate(value: unknown, operations: Set<string>): GateKey {
   return Object.freeze({ operationId, label, occurrence });
 }
 
-function checkedTape(value: unknown, operations: Set<string>): readonly Decision[] {
+export function checkedTape(value: unknown, operations: Set<string>): readonly Decision[] {
   const entries = list(value, 'decisions', operations.size, maxDecisions);
   const previous = new Map<string, GateKey>();
   const released = new Set<string>();

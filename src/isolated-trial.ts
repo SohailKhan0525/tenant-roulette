@@ -12,6 +12,7 @@ import {setupDigest,type TrialRequest,type TrialRunner} from './trial-executor.j
 import type {Trial,TrialCheckpoint} from './trial.js';
 import type {AdapterIdentity,Authority,FindingCode,Outcome,RunLimits,SinkSeal,StateSnapshot,Verdict} from './types.js';
 import {validateStateSnapshot} from './validation.js';
+import {checkedTape} from './witness.js';
 import {workerFraming,WorkerFrameLimit} from './worker-framing.js';
 
 export const requestCap=1_048_576;
@@ -153,6 +154,25 @@ function decode(value:unknown,request:TrialRequest):Trial & {adapter?:AdapterIde
     ...(x.final===undefined?{}:{final:validateStateSnapshot(x.final)})};
 }
 
+export function decodeCheckpoint(frame:Record<string,unknown>,request:TrialRequest,
+    setup?:{state:StateSnapshot;adapter:AdapterIdentity}):Trial&{adapter?:AdapterIdentity} {
+  const candidate=decode(frame.trial,request);
+  if(candidate.status==='inconclusive'){
+    const ids=new Set(request.operationIds);
+    if(frame.stage!=='before-drain'||frame.definitionDigest!==request.definitionDigest||
+        candidate.initial!=='verified'||!candidate.adapter||candidate.seals!==undefined||
+        candidate.started!==ids.size||candidate.settled!==ids.size||candidate.responses.size!==ids.size||
+        (request.schedule.replay&&!equalJson(candidate.decisions,request.schedule.replay))||
+        (request.expectedSetup&&(!setup||!equalJson(candidate.initialState,setup.state)||!equalJson(candidate.adapter,setup.adapter))))
+      return protocolError();
+    checkedTape(candidate.decisions,ids);
+  }else if(candidate.status!=='violation') return protocolError();
+  if(candidate.dispose!=='unknown'||!candidate.initialState||
+      frame.stage==='before-drain'&&(candidate.drain!=='not-run'||candidate.final!==undefined))
+    return protocolError();
+  return candidate;
+}
+
 export function makeIsolatedTrialRunner(suiteFile:string,seed:number,sourceDigest?:string):TrialRunner {
   // Begin snapshot immediately, but retain only a safe absent/present result.
   const entry=verifyEntry(suiteFile).catch(()=>undefined);
@@ -192,7 +212,7 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
     let invalidFrames=false;
     const role=request.calibrationId?'calibration':'subject';
     const recover=(stop:Trial):Trial&{adapter?:AdapterIdentity}=>checkpoint&&!invalidFrames
-      ?{...checkpoint,dispose:'unknown',status:'violation',
+      ?{...checkpoint,dispose:'unknown',status:checkpoint.status==='violation'?'violation':stop.status,
         findings:[...checkpoint.findings,{code:'FIXTURE_ERROR',violation:false},...stop.findings]}
       :setup&&!invalidFrames
         ?{...stop,initial:'verified',initialState:setup.state,adapter:setup.adapter,dispose:'unknown'}
@@ -258,10 +278,7 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
           if(line.length>profileCaps.workerFrameBytes||
              (frame.stage!=='before-drain'&&frame.stage!=='before-dispose')||
              checkpointStage==='before-dispose'||checkpointStage===frame.stage) return protocolError();
-          const candidate=decode(frame.trial,request);
-          if(candidate.status!=='violation'||candidate.dispose!=='unknown'||!candidate.initialState||
-              frame.stage==='before-drain'&&(candidate.drain!=='not-run'||candidate.final!==undefined))
-            return protocolError();
+          const candidate=decodeCheckpoint(frame,request,setup);
           checkpoint=candidate;
           checkpointStage=frame.stage;
           acknowledgments.write(Buffer.from([sequence]));
@@ -298,7 +315,7 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
         if(final.kind==='error') return done(recover(emptyTrial('error','FIXTURE_ERROR')));
         if(final.kind!=='trial') return protocolError();
         const completed=decode(final.trial,request);
-        if(checkpoint&&completed.status!=='violation') return done(recover(emptyTrial('error','FIXTURE_ERROR')));
+        if(checkpoint?.status==='violation'&&completed.status!=='violation') return done(recover(emptyTrial('error','FIXTURE_ERROR')));
         return done(aborting&&completed.status!=='violation'?{...completed,status:'cancelled'}:completed);
       }catch{invalidFrames=true;return done(aborting?cancelling():emptyTrial('error','FIXTURE_ERROR'));}
     });

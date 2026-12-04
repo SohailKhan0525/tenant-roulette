@@ -208,3 +208,16 @@ remains inconclusive without a full calibration corpus. This supports a
 maintained real application in the bounded workflow above, not a broad
 tenant confidentiality, concurrent observer, or application-security claim.
 The fixture adds no npm runtime dependency or distributable content.
+
+## Completed-schedule recovery before drain
+
+The supervisor now accepts a bounded checkpoint for completed ordinary operations
+even when none produced a direct finding. It checks the scenario digest, operation
+and response identifiers, decision tape, and accepted setup where required. An
+acknowledgment is attempted outside fixture callbacks using the existing time and
+byte limits. If a worker exits during drain, accepted operations and receipts can
+be reported, but final state, drain and disposal cannot be inferred. If the worker
+exits inside an operation before sending the checkpoint, no unsent receipts can
+be reported. A Linux CLI regression retained 12 completed operations and 24
+receipts across six incomplete trials and reported zero completed paired schedules.
+This is in-memory recovery at a phase boundary, not continuous or durable capture.

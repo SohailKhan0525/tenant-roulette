@@ -311,9 +311,13 @@ test('an early accepted setup survives exit with no invented operations or findi
     import {writeFileSync} from 'node:fs';
     export default function(){
       const suite=fixtureSuite(),scenario=suite.scenarios[0],make=scenario.createFixture;
-      scenario.createFixture=ctx=>({...make(ctx),invoke(){
-        writeFileSync(${JSON.stringify(marker)},'started');process.exit(17);
-      }});
+      scenario.createFixture=ctx=>{
+        const fixture=make(ctx);
+        return {...fixture,async invoke(op,obs){
+          await fixture.invoke(op,obs);
+          writeFileSync(${JSON.stringify(marker)},'write-complete');process.exit(17);
+        }};
+      };
       return suite;
     }
   `);
@@ -347,4 +351,46 @@ test('setup for a different expected world is rejected, not retained',async t=>{
   assert.equal(outcome.initial,'not-run');
   assert.equal(outcome.initialState,undefined);
   assert.deepEqual(outcome.events,[]);
+});
+
+test('ordinary completed schedule survives drain exit but cannot complete the trial',async t=>{
+  const {path}=files(t,imports+`
+    export default function(){
+      const suite=fixtureSuite(),scenario=suite.scenarios[0],make=scenario.createFixture;
+      scenario.createFixture=ctx=>({...make(ctx),drain(){process.exit(17);}});
+      return suite;
+    }
+  `);
+  const {describeSetup}=await import('../dist/trial-executor.js');
+  const {decodeCheckpoint}=await import('../dist/isolated-trial.js');
+  const {adjudicateCompletedTrial}=await import('../dist/adjudicate.js');
+  const scenario=fixtureSuite().scenarios[0],world=scenario.worlds.baseline;
+  const selected={...request,expectedSetup:describeSetup(scenario,world)};
+  const raw=await makeIsolatedTrialRunner(path,1)(selected,controls());
+  const reviewed=adjudicateCompletedTrial(raw,scenario,world,request.limits);
+  assert.equal(reviewed.status,'inconclusive');
+  assert.equal(reviewed.initial,'verified');
+  assert.equal(reviewed.drain,'failed');
+  assert.equal(reviewed.dispose,'unknown');
+  assert.equal(reviewed.final,undefined);
+  assert.equal(reviewed.seals,undefined);
+  assert.equal(reviewed.started,2);
+  assert.equal(reviewed.settled,2);
+  assert.deepEqual([...reviewed.responses.keys()].sort(),selection);
+  assert.deepEqual([...reviewed.ingress.keys()].sort(),selection);
+  assert.equal(reviewed.events.length,4);
+  assert.deepEqual(reviewed.decisions.map(d=>d.release.operationId),selection);
+  assert.ok(reviewed.findings.some(f=>f.code==='DRAIN_INCOMPLETE'));
+  assert.ok(reviewed.findings.every(f=>!f.violation));
+
+  // Exercise the same decoder with inert copies of the retained facts.
+  const trial={...raw,status:'inconclusive',findings:[],responses:[...raw.responses],ingress:[...raw.ingress]};
+  const frame={stage:'before-drain',definitionDigest,trial};
+  const setup={state:raw.initialState,adapter:raw.adapter};
+  assert.equal(decodeCheckpoint(frame,selected,setup).settled,2);
+  assert.throws(()=>decodeCheckpoint(frame,selected));
+  assert.throws(()=>decodeCheckpoint({...frame,definitionDigest:'0'.repeat(64)},selected,setup));
+  assert.throws(()=>decodeCheckpoint({...frame,stage:'before-dispose'},selected,setup));
+  assert.throws(()=>decodeCheckpoint({...frame,trial:{...trial,responses:[]}},selected,setup));
+  assert.throws(()=>decodeCheckpoint({...frame,trial:{...trial,decisions:trial.decisions.slice(1)}},selected,setup));
 });

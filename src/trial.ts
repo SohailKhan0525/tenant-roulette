@@ -68,11 +68,12 @@ export async function runTrial(scenario:ScenarioSpec, world:World, limits:RunLim
   let acquisition:Promise<Fixture>|undefined;
   const localAbort=new AbortController();
   const trialSignal=AbortSignal.any([signal,localAbort.signal]);
-  async function retain(stage:TrialCheckpoint, findings:Diagnosis[]){
-    if(!retainEvidence||!findings.some(f=>f.violation)) return;
+  async function retain(stage:TrialCheckpoint, findings:Diagnosis[],completedSchedule=false){
+    const positive=findings.some(f=>f.violation);
+    if(!retainEvidence||(!positive&&!completedSchedule)) return;
     const remaining=Math.min(200,timeLeft()-limits.disposeTimeoutMs);
     if(remaining>0) try{
-      await bound(()=>retainEvidence(stage,{...result,findings,status:'violation',dispose:'unknown'}),remaining);
+      await bound(()=>retainEvidence(stage,{...result,findings,status:positive?'violation':'inconclusive',dispose:'unknown'}),remaining);
     }catch{/* A failed send does not replace the worker's local adjudication. */}
   }
 
@@ -131,13 +132,13 @@ export async function runTrial(scenario:ScenarioSpec, world:World, limits:RunLim
           op.expectedOutcome.requiredDataPointers.some(p=>!projectJson(outcome.data,p).found))
         result.findings.push({code:'CONTROL_FAILED',operationId:op.id,violation:false});
     }
-    // Offer already observed direct findings before entering drain. No fixture
+    // Offer completed scheduling facts or already observed direct findings. No fixture
     // callback waits for transport. The final paired comparison still needs
     // complete schedule, drain and state readback evidence.
     if(retainEvidence&&result.adapter) {
       try {
         await retain('before-drain',[...result.findings,...bus.issues,
-          ...classify(scenario,bus.events,bus.ingress,result.adapter.id)]);
+          ...classify(scenario,bus.events,bus.ingress,result.adapter.id)],execution.status==='complete');
       }catch{/* Evidence is adjudicated again from the final facts. */}
     }
     if (!trialSignal.aborted) try {
