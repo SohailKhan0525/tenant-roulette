@@ -819,3 +819,34 @@ This check compares metadata and observed commits. The journal does not observe
 which ticket was delivered or the attempt callback itself. The overall example
 remains inconclusive, and the check does not establish ingress or correlation
 coverage.
+
+Private CI [#30](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47361751451)
+passed all nine jobs for the journal check at source
+`1ded3cd97af3e20f066b47f527ceeeff2df7bf14`, with the same 94-file
+development archive SHA-256
+`f9a1512721c896c1a715f18449c1da43b02da56e1a12015070dcef3d4fe89f4d`.
+
+## Development check: independent loopback listener observations
+
+The repository-only acceptance test matches the owned client's local socket
+to the loopback listener and records only two operation and actor ordinals.
+The composed trace takes 13 JSON bytes. The same two ordinary writes give
+identical outcomes and final rows with the independent observer off and on.
+Removing or changing a copied ingress observation changes the comparison
+without changing the wire trace or either write.
+
+The independent trace stays in the test process. It is not a CLI worker
+attestation, does not count as a complete independent ingress control, and
+does not alter permissions, routing, or coverage grades.
+
+A separate repeated lifecycle diagnostic at the #30 source on Linux
+Node 24.22.3 ran three fresh processes per transport, each with 300 warmups,
+300 measured cycles, and a 1.5-second settling interval before each endpoint
+sample. Every cycle verified the same six trials, 12 ordinary operations
+and 24 receipts. The median workload duration was 14.27–14.60 ms for direct
+and 23.40–30.36 ms for loopback, across those processes. Settled post-GC heap
+deltas were +115,016, +116,232 and +115,016 bytes for direct; +153,384,
+−1,200,240 and −1,204,624 bytes for loopback. The sampled TCP server, socket
+and timeout counts were zero. RSS medians increased in all six runs. These
+results show that warmup matters but neither establish absence of memory
+growth nor satisfy the no-unexplained-growth target.
