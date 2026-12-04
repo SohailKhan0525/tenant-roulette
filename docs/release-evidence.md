@@ -1152,3 +1152,11 @@ The installed supervisor adjudicator preserves these distinctions:
 an omitted copy produces an inconclusive result with `DRAIN_INCOMPLETE`
 and `CONTROL_FAILED`, whereas the unchanged late copy adds no violation.
 Neither result qualifies as the corresponding declared CLI calibration.
+
+A separate late-pair test retains a bounded copy of both stages, confirms
+ordinary settlement before drain, and delivers the two diagnostic copies
+in their original order. The original authorized receipts and stored
+rows remain untouched. The two linked findings are observed by the
+installed-package test harness; a lone changed stage remains inconclusive
+and a late unchanged authorized copy remains nonviolating. This does not
+establish authenticated CLI pre-drain proof or change a coverage grade.
