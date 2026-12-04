@@ -1091,3 +1091,15 @@ distinguishes inconsistent metadata from independently verified receiver
 authority evidence. The test does not change actual authorization or
 complete ingress coverage. It passed on Linux with Node 24.22.3 against
 the exact development pack used for the four-response check.
+
+## Development check: directed response declarations
+
+The canonical fixture now declares response projections only for the
+actor whose world is held fixed in each directed comparison. The four
+protected projections and both ordinary directions are still tested.
+The ordinary requests, their receipt stream, independent row observations,
+and the rule for earning a grade are unchanged. The opposite actor's
+responses are observed as part of the ordinary run but are not declared
+as protected comparison surfaces in that direction. The expected overall
+verdict remains inconclusive: ingress, correlation and store-effect
+coverage are separate and remain incomplete.

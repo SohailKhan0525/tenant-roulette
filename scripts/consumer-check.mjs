@@ -275,8 +275,7 @@ try {
       for(const t of triple)assert.deepEqual(t.decisionTape,triple[0].decisionTape);
     }
     for(const scope of ownedReport.details.coverage){
-      assert.deepEqual(scope.responseCoverage.filter(x=>x.status==='complete').map(x=>x.surfaceId),
-        protectedSurfaces[scope.scenarioId]);
+      assert.deepEqual(scope.responseCoverage,protectedSurfaces[scope.scenarioId].map(surfaceId=>({surfaceId,status:'complete'})));
       assert.ok(scope.effectCoverage.every(e=>e.status==='incomplete'));
     }
     assert.doesNotMatch(owned.stdout,/sample-[AB]/);

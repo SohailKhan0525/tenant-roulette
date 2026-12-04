@@ -3,13 +3,17 @@ import calibrationSuite from './calibration-suite.mjs';
 
 export default function controllerLoopback(){
   const suite=calibrationSuite();
-  const scenarios=suite.scenarios.filter(s=>s.id==='http-first'||s.id==='http-second');
+  // Each directed comparison observes only the actor whose state is held fixed.
+  const scenarios=suite.scenarios.filter(s=>s.id==='http-first'||s.id==='http-second').map(s=>({
+    ...s,responseProjections:s.responseProjections.filter(p=>s.operations.some(op=>
+      op.id===p.operationId&&op.actorId===s.worlds.protectedActorId))
+  }));
   const base=scenarios[0];
   const saves=['first-save','second-save'].map(id=>({...base.operations[0],id,bindingKey:id}));
   const operations=[...saves,{...base.operations[1],requires:saves.map(op=>op.id)}];
   // Only the canonical supervisor provisions the operation-specific listener slots.
   const paired={...base,id:'http-paired',operations,
-    responseProjections:operations.map(op=>({operationId:op.id,dataPointers:['']})),
+    responseProjections:saves.map(op=>({operationId:op.id,dataPointers:['']})),
     createFixture(){throw Error('Owned supervisor allocation required');}};
   const controls=['healthy','missing-ticket','label-exchange','duplicate-label'].map((suffix,i)=>({
     id:paired.id+'-'+suffix,scenarioId:paired.id,kind:['healthy','missing-ticket','ticket-swap','ticket-swap'][i],

@@ -311,5 +311,5 @@ test('a changed first-save projection cannot satisfy the second-save control',as
   assert.ok(challenged.actualCodes.includes('PRIVATE_DATA_INFLUENCE'));
   const scope=report.details.coverage.find(s=>s.scenarioId==='http-paired');
   assert.deepEqual(scope.responseCoverage.map(s=>[s.surfaceId,s.status]),[
-    ['response:first-save','complete'],['response:second-save','incomplete'],['response:beta','incomplete']]);
+    ['response:first-save','complete'],['response:second-save','incomplete']]);
 });
