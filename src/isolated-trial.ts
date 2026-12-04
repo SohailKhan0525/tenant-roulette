@@ -12,7 +12,7 @@ import {setupDigest,type TrialRequest,type TrialRunner} from './trial-executor.j
 import type {Trial,TrialCheckpoint} from './trial.js';
 import type {AdapterIdentity,Authority,FindingCode,Outcome,RunLimits,SinkSeal,StateSnapshot,Verdict} from './types.js';
 import {validateStateSnapshot} from './validation.js';
-import {checkedTape} from './witness.js';
+import {checkedTape,checkedTapePrefix} from './witness.js';
 import {workerFraming,WorkerFrameLimit} from './worker-framing.js';
 
 export const requestCap=1_048_576;
@@ -157,16 +157,25 @@ function decode(value:unknown,request:TrialRequest):Trial & {adapter?:AdapterIde
 export function decodeCheckpoint(frame:Record<string,unknown>,request:TrialRequest,
     setup?:{state:StateSnapshot;adapter:AdapterIdentity}):Trial&{adapter?:AdapterIdentity} {
   const candidate=decode(frame.trial,request);
+  const ids=new Set(request.operationIds);
+  if(frame.definitionDigest!==request.definitionDigest||candidate.initial!=='verified'||!candidate.adapter||
+      (request.expectedSetup&&(!setup||!equalJson(candidate.initialState,setup.state)||!equalJson(candidate.adapter,setup.adapter))))
+    return protocolError();
   if(candidate.status==='inconclusive'){
-    const ids=new Set(request.operationIds);
-    if(frame.stage!=='before-drain'||frame.definitionDigest!==request.definitionDigest||
-        candidate.initial!=='verified'||!candidate.adapter||candidate.seals!==undefined||
+    if(frame.stage!=='before-drain'||candidate.seals!==undefined||
         candidate.started!==ids.size||candidate.settled!==ids.size||candidate.responses.size!==ids.size||
-        (request.schedule.replay&&!equalJson(candidate.decisions,request.schedule.replay))||
-        (request.expectedSetup&&(!setup||!equalJson(candidate.initialState,setup.state)||!equalJson(candidate.adapter,setup.adapter))))
+        (request.schedule.replay&&!equalJson(candidate.decisions,request.schedule.replay)))
       return protocolError();
     checkedTape(candidate.decisions,ids);
-  }else if(candidate.status!=='violation') return protocolError();
+  }else if(candidate.status==='violation'){
+    const tape=checkedTapePrefix(candidate.decisions,ids);
+    const launched=new Set(tape.filter(d=>d.release.label==='$dispatch').map(d=>d.release.operationId));
+    if(launched.size!==candidate.started||
+        [...candidate.responses.keys(),...candidate.ingress.keys()].some(id=>!launched.has(id))||
+        candidate.events.some(e=>!launched.has(e.op.id))||
+        (request.schedule.replay&&!equalJson(tape,request.schedule.replay.slice(0,tape.length))))
+      return protocolError();
+  }else return protocolError();
   if(candidate.dispose!=='unknown'||!candidate.initialState||
       frame.stage==='before-drain'&&(candidate.drain!=='not-run'||candidate.final!==undefined))
     return protocolError();

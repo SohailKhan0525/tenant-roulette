@@ -179,7 +179,15 @@ function gate(value: unknown, operations: Set<string>): GateKey {
 }
 
 export function checkedTape(value: unknown, operations: Set<string>): readonly Decision[] {
-  const entries = list(value, 'decisions', operations.size, maxDecisions);
+  return validateTape(value, operations, true);
+}
+
+export function checkedTapePrefix(value: unknown, operations: Set<string>): readonly Decision[] {
+  return validateTape(value, operations, false);
+}
+
+function validateTape(value: unknown, operations: Set<string>, complete: boolean): readonly Decision[] {
+  const entries = list(value, 'decisions', complete ? operations.size : 0, maxDecisions);
   const previous = new Map<string, GateKey>();
   const released = new Set<string>();
   const launched = new Set<string>();
@@ -237,7 +245,7 @@ export function checkedTape(value: unknown, operations: Set<string>): readonly D
     for (const [key, pending] of next) previous.set(key, pending);
     decisions.push(Object.freeze({ release, enabled: Object.freeze(enabled) }));
   }
-  if (launched.size !== operations.size || previous.size !== 0) {
+  if (complete && (launched.size !== operations.size || previous.size !== 0)) {
     return invalid('decisions', 'tape ends before every operation dispatches and all pending gates release');
   }
   return Object.freeze(decisions);

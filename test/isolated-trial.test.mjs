@@ -414,3 +414,61 @@ test('ordinary completed schedule survives drain exit but cannot complete the tr
   assert.throws(()=>decodeCheckpoint({...frame,trial:{...trial,responses:[]}},selected,setup));
   assert.throws(()=>decodeCheckpoint({...frame,trial:{...trial,decisions:trial.decisions.slice(1)}},selected,setup));
 });
+
+test('positive checkpoint candidates require the approved plan and dispatched evidence',async t=>{
+  const {decodeCheckpoint}=await import('../dist/isolated-trial.js');
+  const {adjudicateCompletedTrial}=await import('../dist/adjudicate.js');
+  const {path}=files(t,imports+'export default fixtureSuite;');
+  const raw=await makeIsolatedTrialRunner(path,1)(request,controls());
+  const decisions=raw.decisions.slice(0,1);
+  const first=decisions[0].release.operationId;
+  const trial={status:'violation',initial:raw.initial,initialState:raw.initialState,adapter:raw.adapter,
+    drain:'not-run',dispose:'unknown',started:1,settled:1,decisions,
+    findings:[{code:'FOREIGN_TARGET',operationId:first,violation:true}],
+    responses:[[first,raw.responses.get(first)]],ingress:[[first,raw.ingress.get(first)]],
+    events:raw.events.filter(e=>e.op.id===first)};
+  const frame={stage:'before-drain',definitionDigest,trial};
+  const candidate=decodeCheckpoint(frame,request);
+  const scenario=fixtureSuite().scenarios[0];
+  const reviewed=adjudicateCompletedTrial(candidate,scenario,scenario.worlds.baseline,request.limits);
+  assert.equal(reviewed.status,'inconclusive');
+  assert.ok(reviewed.findings.every(f=>!f.violation));
+  assert.throws(()=>decodeCheckpoint({...frame,definitionDigest:'0'.repeat(64)},request));
+  for(const changes of [
+    {started:2}, {responses:[...raw.responses]}, {ingress:[...raw.ingress]}, {events:raw.events},
+    {decisions:[...decisions,...decisions]},
+  ]) assert.throws(()=>decodeCheckpoint({...frame,trial:{...trial,...changes}},request));
+  assert.throws(()=>decodeCheckpoint(frame,{...request,schedule:{replay:[]}}));
+});
+
+test('exit inside a later ordinary invocation retains only previously sent setup',async t=>{
+  const {describeSetup}=await import('../dist/trial-executor.js');
+  const {dir,path}=files(t,'');
+  const marker=join(dir,'alpha-returned');
+  writeFileSync(path,imports+`
+    import {writeFileSync,existsSync} from 'node:fs';
+    export default function(){
+      const suite=fixtureSuite(),scenario=suite.scenarios[0],make=scenario.createFixture;
+      scenario.createFixture=ctx=>{
+        const fixture=make(ctx);
+        return {...fixture,async invoke(op,obs){
+          if(op.operationId==='beta'&&existsSync(${JSON.stringify(marker)}))process.exit(17);
+          const result=await fixture.invoke(op,obs);
+          if(op.operationId==='alpha')writeFileSync(${JSON.stringify(marker)},'ok');
+          return result;
+        }};
+      };
+      return suite;
+    }
+  `);
+  const scenario=fixtureSuite().scenarios[0];
+  const expectedSetup=describeSetup(scenario,scenario.worlds.baseline);
+  const outcome=await makeIsolatedTrialRunner(path,1)({...request,expectedSetup},controls());
+  assert.ok(existsSync(marker));
+  assert.equal(outcome.initial,'verified');
+  assert.equal(outcome.status,'error');
+  assert.equal(outcome.responses.size,0);
+  assert.equal(outcome.ingress.size,0);
+  assert.deepEqual(outcome.events,[]);
+  assert.equal(outcome.final,undefined);
+});

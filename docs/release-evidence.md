@@ -232,3 +232,22 @@ after the checkpoint is acknowledged and verifies retained operations, missing
 final state, the exact limit reason and absence of leaked log content. Linux
 passed all 84 tests and the exact packed consumer smoke. This does not advance
 the published version.
+
+[Run #8](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47314810619)
+verified the log-limit fix at private commit `f278015fd7c264ecb4464ea38628af025ee5c45e`.
+All nine jobs matched that development archive checksum and installed the same
+bytes. Linux/macOS passed 84 tests per job; Windows passed 83 and skipped
+the POSIX signal test.
+
+## Approved-plan binding for recovery
+
+Positive-evidence checkpoints now carry the exact approved scenario digest.
+The supervisor validates the decision prefix and rejects ordinary fixture
+receipts attributed to operations whose dispatch is absent. A replay prefix
+must match the selected replay; final paired proof still requires a full
+execution. Regression coverage verifies that the parent independently rejects
+an unsupported claimed finding and that an exit inside a later operation
+still cannot recover earlier operations that were never transmitted.
+No new frame type, callback waits, or partial-operation transport was added.
+The updated development archive passed 86 Linux tests and exact offline consumer
+verification (SHA-256 `6e4ee4b343e5ec51d494828ef3becda36527f6a7950a0a84bbfe02875a5e57b3`).

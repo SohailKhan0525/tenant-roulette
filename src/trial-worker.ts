@@ -80,7 +80,7 @@ async function run():Promise<Record<string,unknown>>{
     const result=await runTrial(manifest.scenario,manifest.scenario.worlds[request.world],limits,abort.signal,
       request.schedule,request.expectedAdapter,request.expectedDigests,
       (stage,trial)=>checkpoint({kind:'checkpoint',stage,trial:portable(trial),
-        ...(trial.status==='inconclusive'?{definitionDigest:manifest.definitionDigest}:{})}),
+        definitionDigest:manifest.definitionDigest}),
       request.expectedSetup?(snapshot,adapter)=>checkpoint({kind:'setup',snapshot,adapter}):undefined);
     const response={kind:'trial',trial:portable(result)};
     return Buffer.byteLength(encode(response))>trialOutputCap(limits)+256?{kind:'limit'}:response;
