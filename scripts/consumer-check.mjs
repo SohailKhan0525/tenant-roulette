@@ -45,7 +45,7 @@ function node(args, cwd, env) {
   return result.stdout;
 }
 
-const temp = mkdtempSync(join(tmpdir(), 'tenant-roulette-consumer-'));
+const temp = realpathSync.native(mkdtempSync(join(tmpdir(), 'tenant-roulette-consumer-')));
 try {
   const env = {...process.env, npm_config_cache: join(temp, 'npm-cache')};
   delete env.NODE_PATH; // do not accidentally satisfy imports from a global installation
@@ -253,6 +253,7 @@ try {
     assert.equal(ownedReport.verdict,'inconclusive');
     assert.equal(ownedReport.details.identity.sourceCoverage,'declared-files-and-lockfile');
     assert.ok(ownedReport.details.coverage.every(c=>c.authorityCoverage.every(s=>s.status==='incomplete')));
+    assert.deepEqual(ownedReport.details.calibration.map(c=>[c.kind,c.status]),[['healthy','passed'],['healthy','passed']]);
     assert.equal(ownedReport.summary.trials,8);
     assert.equal(ownedReport.summary.observedOperations,16);
     assert.equal(ownedReport.summary.observedReceipts,32);

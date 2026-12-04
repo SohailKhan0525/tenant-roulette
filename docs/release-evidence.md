@@ -896,3 +896,28 @@ This is one package-owned, sequential example. The listener does not grant
 complete ingress or correlation coverage. A new release version must explicitly
 refresh the manifest and fixture pins from the exact build inputs, then retest
 the installed archive. No registry or public repository changes were made.
+
+Private CI [#33](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47370841205)
+passed its three Linux jobs and failed its six macOS and Windows jobs on the
+prior source. Those six passed the archive digest check, but the installed
+fixture exited 2 instead of 4. A symlinked temporary path reproduced the
+failure on Linux. The consumer harness now uses the real native path to its
+temporary directory, without accepting symlink aliases for the canonical
+example itself. The revised hosted matrix is still required.
+
+## Development check: overlapping owned listener controls
+
+The installed example's two healthy controls now require both validated
+local requests to reach their independently bound listeners and remain
+open before either proceeds. Receipt slots are tracked separately from
+global receipt order. Negative tests for changed order or incorrect
+operation attribution keep the result inconclusive, and closing an
+allocation releases an unmatched parked request. The experiment remains
+limited to package-owned synthetic fixtures and does not claim complete
+ingress or correlation coverage.
+
+The maintainer-only `node scripts/check-owned-pins.mjs` command checks the
+fixed canonical package and fixture inputs and their actual build lock.
+`--write` is an explicit maintainer refresh; there is no install-time or
+runtime regeneration. Refresh pins for the exact approved release inputs
+before testing a new version. This build remains a development build.

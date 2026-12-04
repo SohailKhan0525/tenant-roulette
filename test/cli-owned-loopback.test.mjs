@@ -2,6 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {request} from 'node:http';
+import {channel} from 'node:diagnostics_channel';
+import {once} from 'node:events';
 import {confirmedDrainRead,makeIsolatedTrialRunner,verifyEntry} from '../dist/isolated-trial.js';
 import {describeSetup,describeTrial} from '../dist/trial-executor.js';
 import {resolveLimits} from '../dist/limits.js';
@@ -9,7 +11,7 @@ import {ownedEntry,verifyOwnedSource} from '../dist/owned-source.js';
 import suite from '../examples/controller-loopback.mjs';
 import {allocateWrites} from '../dist/owned-loopback.js';
 
-test('packaged CLI runs both sequential writes with confirmed listener windows',()=>{
+test('CLI runs sequential subjects and both healthy listener rendezvous',()=>{
   const run=spawnSync(process.execPath,['dist/cli.js','check','examples/controller-loopback.mjs',
     '--seed','3','--max-schedules','1','--json'],{encoding:'utf8',timeout:120_000});
   assert.equal(run.status,4);
@@ -81,4 +83,63 @@ test('unavailable or expired listener read retains the validated final and all f
       assert.ok(t.final);
     }finally{await a.close();}
   }
+});
+
+
+test('confirmed healthy windows reconcile both operation slots in either dispatch order',async()=>{
+  const entry=await verifyEntry(ownedEntry),identity=await verifyOwnedSource();
+  const ids=['alpha','beta'],calibrationId='http-first-healthy';
+  const {scenario,definitionDigest}=describeTrial(suite(),'http-first',ids,calibrationId);
+  const world=scenario.worlds.baseline;
+  for(const [seed,first] of [[3,'alpha'],[1000,'beta']]){
+    const signal=AbortSignal.timeout(15000);
+    const a=await allocateWrites(scenario,world,signal,true);
+    try{
+      assert.notEqual(a.grant.ports[0],a.grant.ports[1]);
+      const runner=makeIsolatedTrialRunner(entry.path,seed,identity.digest,a.inspect,
+        {id:a.grant.attempt,entryDigest:entry.entryDigest,ownedWrite:a.grant});
+      const t=await runner({scenarioId:scenario.id,operationIds:ids,calibrationId,world:'baseline',definitionDigest,
+        expectedSetup:describeSetup(scenario,world),expectedAdapter:scenario.sinks[0].adapter,
+        limits:resolveLimits({lateObservationMs:0}),schedule:{strategy:'seeded',seed}},signal);
+      assert.equal(t.decisions[0].release.operationId,first);
+      assert.equal(confirmedDrainRead(t)?.attempt,a.grant.attempt);
+      assert.equal(a.qualify(t).status,'no-violation-observed');
+      assert.deepEqual(t.events.map(e=>e.effect.receiverSequence),[1,2,3,4]);
+      for(const id of ids){
+        const events=t.events.filter(e=>e.op.id===id);
+        assert.deepEqual(events.map(e=>[e.effect.receiverBinding,e.effect.stage]),[[id,'attempted'],[id,'committed']]);
+      }
+      const original=t.events;
+      t.events=[...original.slice(2),...original.slice(0,2)];
+      assert.equal(a.qualify(t).status,'inconclusive');
+      t.events=original.map(event=>({...event,op:scenario.operations.find(op=>op.id!==event.op.id)}));
+      assert.equal(a.qualify(t).status,'inconclusive');
+      t.events=original;
+      assert.deepEqual(t.final.sinkState.store.records.map(r=>[r.owner.actorId,r.data]),[['alpha','fixed'],['beta','fixed']]);
+    }finally{await a.close();}
+  }
+});
+
+
+test('closing an allocation with only one request present releases its pending listener',async()=>{
+  const scenario=suite().scenarios[0],signal=AbortSignal.timeout(15000);
+  const a=await allocateWrites(scenario,scenario.worlds.baseline,signal,true);
+  const incoming=channel('http.server.request.start');
+  let notify;
+  const arrived=new Promise(resolve=>{notify=resolve;});
+  const observe=({request:req})=>{
+    if(req.headers['x-owned-attempt']===a.grant.attempt)req.once('end',notify);
+  };
+  incoming.subscribe(observe);
+  try{
+    const req=request({host:'127.0.0.1',port:a.grant.ports[1],path:'/own-record',method:'PUT',
+      agent:false,signal,headers:{authorization:'Synthetic B','x-owned-attempt':a.grant.attempt,'content-length':7}});
+    const closed=assert.rejects(once(req,'response'));
+    req.end('"fixed"');
+    await Promise.race([arrived,once(signal,'abort').then(()=>{throw Error('Missing listener');})]);
+    await assert.rejects(a.inspect(a.grant,signal));
+    await a.close();
+    await closed;
+    await assert.rejects(a.inspect(a.grant,signal));
+  }finally{incoming.unsubscribe(observe);await a.close();}
 });
