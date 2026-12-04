@@ -11,7 +11,7 @@
 | Owner-approved substitute for historical comparison | passed on Linux | Independent synthetic control, calibration, witness replay and retained observations. No historical exploit attempted. |
 | Positive checkpoints before drain and disposal | passed on Linux | The worker waits until the supervisor validates and acknowledges each checkpoint before resuming. |
 | Evidence streaming and lifecycle | incomplete | Only two bounded positive checkpoints, not a complete event stream. Broader evidence coverage and Windows process-tree verification are still required. |
-| Maintained application integration | incomplete | The SQLite example uses the official maintained runtime but the application fixture is newly authored. |
+| Maintained application integration | partial | Pallets Flaskr author-update fixture passed three integration tests. It does not cover real tenant-wide authority or confidentiality; those remain open. |
 | Public GitHub and npm release | not published | 1.0 verification and exact npm publication approval are outstanding. |
 
 Small local reference benchmark: 13.16 ms median, 19.34 ms p95, 30 samples after 10 warmups, Node 24/Linux. Each completed six trials, 12 operations, 24 receipts, and two matched schedules. This is not the full benchmark matrix.
@@ -96,3 +96,17 @@ verifies its PID no longer exists after the suite deadline. It passed on Linux.
 The 86-file development archive with the new channel passed the exact-digest
 offline consumer check there. The new test and archive still need macOS and
 Windows verification; arbitrary unmanaged descendants are not covered.
+
+
+## Maintained example: Flaskr author-owned updates
+
+The opt-in [Flaskr fixture](../fixtures/flaskr/README.md) uses an unchanged
+Pallets tutorial checkout at commit `22d924701a6ae2e4cd01e9a15bbaf3946094af65`.
+An independent Linux rerun passed all three integration tests. Stock local
+HTTP routes performed the same authorized operations with and without
+observation; independent read-only SQLite queries matched stored owner,
+title and body. The CLI completed six trials, 12 operations and 24 receipts,
+and returned `inconclusive` because this fixture has no calibration corpus.
+This supports a bounded author-ownership example. It does not establish
+production multi-tenancy, observer-failure equivalence or an application
+security result. Neither Python nor Flask is in the published npm archive.
