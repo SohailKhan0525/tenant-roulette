@@ -1,0 +1,84 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {request} from 'node:http';
+import {confirmedDrainRead,makeIsolatedTrialRunner,verifyEntry} from '../dist/isolated-trial.js';
+import {describeSetup,describeTrial} from '../dist/trial-executor.js';
+import {resolveLimits} from '../dist/limits.js';
+import {ownedEntry,verifyOwnedSource} from '../dist/owned-source.js';
+import suite from '../examples/controller-loopback.mjs';
+import {allocateWrites} from '../dist/owned-loopback.js';
+
+test('packaged CLI runs both sequential writes with confirmed listener windows',()=>{
+  const run=spawnSync(process.execPath,['dist/cli.js','check','examples/controller-loopback.mjs',
+    '--seed','3','--max-schedules','1','--json'],{encoding:'utf8',timeout:120_000});
+  assert.equal(run.status,4);
+  const r=JSON.parse(run.stdout);
+  assert.equal(r.verdict,'inconclusive');
+  assert.equal(r.summary.trials,8);
+  assert.equal(r.summary.observedOperations,16);
+  assert.equal(r.summary.observedReceipts,32);
+  for(const t of r.details.trials){
+    assert.equal(t.verdict,'no-violation-observed');
+    assert.equal(t.disposeStatus,'verified');
+    assert.equal(t.drainStatus,'verified');
+  }
+  assert.ok(Buffer.byteLength(run.stdout)<32768);
+  assert.doesNotMatch(run.stdout,/Synthetic [AB]|x-owned-attempt|127\.0\.0\.1|\/own-record/);
+});
+
+test('listener declines absent, stale and duplicate observations and closes its slots',async()=>{
+  const scenario=suite().scenarios[0],signal=AbortSignal.timeout(5000);
+  const a=await allocateWrites(scenario,scenario.worlds.baseline,signal);
+  const b=await allocateWrites(scenario,scenario.worlds.baseline,signal);
+  const write=(port,attempt,actor)=>new Promise((resolve,reject)=>{
+    const req=request({host:'127.0.0.1',port,path:'/own-record',method:'PUT',
+      agent:false,signal,headers:{authorization:'Synthetic '+actor,'x-owned-attempt':attempt,'content-length':7}},
+      res=>{res.resume();res.on('end',()=>resolve(res.statusCode));});
+    req.on('error',reject); req.end('"fixed"');
+  });
+  try{
+    await assert.rejects(a.inspect(a.grant,signal));
+    await assert.rejects(write(a.grant.ports[0],b.grant.attempt,'A'));
+    assert.equal(await write(a.grant.ports[0],a.grant.attempt,'A'),200);
+    assert.equal(await write(a.grant.ports[1],a.grant.attempt,'B'),200);
+    await assert.rejects(a.inspect(b.grant,signal));
+    await assert.rejects(write(a.grant.ports[1],a.grant.attempt,'B'));
+    await assert.rejects(a.inspect(a.grant,signal));
+  }finally{await Promise.all([a.close(),b.close()]);}
+  await assert.rejects(write(a.grant.ports[0],a.grant.attempt,'A'),{code:'ECONNREFUSED'});
+});
+
+test('unavailable or expired listener read retains the validated final and all four receipts',async()=>{
+  const entry=await verifyEntry(ownedEntry),identity=await verifyOwnedSource();
+  const ids=['alpha','beta'];
+  const {scenario,definitionDigest}=describeTrial(suite(),'http-first',ids);
+  const world=scenario.worlds.baseline;
+  const req={scenarioId:scenario.id,operationIds:ids,world:'baseline',definitionDigest,
+    expectedSetup:describeSetup(scenario,world),expectedAdapter:scenario.sinks[0].adapter,
+    limits:resolveLimits({lateObservationMs:0}),schedule:{strategy:'sequential',seed:1}};
+  for(const mode of ['unavailable','expired']){
+    const signal=new AbortController().signal;
+    const a=await allocateWrites(scenario,world,signal);
+    let entered=false;
+    try{
+      const child=makeIsolatedTrialRunner(entry.path,1,identity.digest,async(binding,window)=>{
+        entered=true;
+        if(mode==='expired')await new Promise(resolve=>window.addEventListener('abort',resolve,{once:true}));
+        throw Error('Controlled optional reader unavailable');
+      },{id:a.grant.attempt,entryDigest:entry.entryDigest,ownedWrite:a.grant});
+      const t=await child(req,signal);
+      assert.ok(entered);
+      assert.equal(confirmedDrainRead(t),undefined);
+      const retained=a.qualify(t);
+      assert.equal(retained.status,'inconclusive');
+      assert.ok(retained.findings.some(f=>f.code==='OBSERVER_GAP'));
+      for(const key of ['final','events','responses','settled','seals','drain','dispose'])assert.equal(retained[key],t[key]);
+      assert.equal(t.settled,2);
+      assert.equal(t.events.length,4);
+      assert.equal(t.drain,'verified');
+      assert.equal(t.dispose,'verified');
+      assert.ok(t.final);
+    }finally{await a.close();}
+  }
+});

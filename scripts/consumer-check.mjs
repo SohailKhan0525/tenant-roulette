@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {
-  existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync,
+  copyFileSync, existsSync, lstatSync, renameSync, symlinkSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync,
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import {delimiter, dirname, join, resolve} from 'node:path';
@@ -79,7 +79,7 @@ try {
   assert.equal(new Set(entries).size, entries.length, 'Duplicate paths in tarball inventory.');
   for (const entry of entries) {
     assert(
-      /^(?:package\.json|README\.md|LICENSE|dist\/[\w./-]+\.(?:js(?:\.map)?|d\.ts(?:\.map)?)|schemas\/[\w./-]+\.json|examples\/(?:(?:local|calibration)-suite|direct-overlap)\.mjs)$/u.test(entry),
+      entry==='examples/build-lock.yaml' || /^(?:package\.json|README\.md|LICENSE|dist\/[\w./-]+\.(?:js(?:\.map)?|d\.ts(?:\.map)?)|schemas\/[\w./-]+\.json|examples\/(?:(?:local|calibration)-suite|direct-overlap|controller-loopback)\.mjs)$/u.test(entry),
       `Unexpected packed file: ${entry}`,
     );
     assert(!entry.split('/').includes('..'), `Unsafe packed path: ${entry}`);
@@ -244,6 +244,55 @@ try {
         assert.equal(surface.status,exercised?'complete':'incomplete');
       }
     }
+    const owned=spawnSync(process.execPath,[join(installed,bin),'check',
+      join(installed,'examples','controller-loopback.mjs'),'--seed','3','--max-schedules','1','--json'],
+      {cwd:temp,env,encoding:'utf8',timeout:125_000});
+    assert.ifError(owned.error);
+    assert.equal(owned.status,4);
+    const ownedReport=JSON.parse(owned.stdout);
+    assert.equal(ownedReport.verdict,'inconclusive');
+    assert.equal(ownedReport.details.identity.sourceCoverage,'declared-files-and-lockfile');
+    assert.ok(ownedReport.details.coverage.every(c=>c.authorityCoverage.every(s=>s.status==='incomplete')));
+    assert.equal(ownedReport.summary.trials,8);
+    assert.equal(ownedReport.summary.observedOperations,16);
+    assert.equal(ownedReport.summary.observedReceipts,32);
+    assert.equal(ownedReport.summary.incompleteTrials,0);
+    assert.ok(ownedReport.details.trials.every(t=>t.drainStatus==='verified' && t.disposeStatus==='verified'));
+    assert.ok(Buffer.byteLength(owned.stdout)<32768);
+    assert.doesNotMatch(owned.stdout,/Synthetic [AB]|x-owned-attempt|127\.0\.0\.1|\/own-record/);
+    const examples=join(installed,'examples');
+    const original=join(examples,'controller-loopback.mjs');
+    const checkExample=path=>spawnSync(process.execPath,[join(installed,bin),'check',path,
+      '--seed','3','--max-schedules','1','--json'],{cwd:temp,env,encoding:'utf8',timeout:125_000});
+    const archivedLock=join(examples,'build-lock.yaml');
+    const lockBytes=readFileSync(archivedLock);
+    assert.deepEqual(lockBytes,readFileSync(join(repo,'pnpm-lock.yaml')));
+    // Same-length changes must be detected by the content pin.
+    const altered=Buffer.from(lockBytes);
+    altered[0]^=1;
+    writeFileSync(archivedLock,altered);
+    const declined=checkExample(original);
+    assert.equal(declined.status,2);
+    assert.match(declined.stdout,/REPLAY_MISMATCH/);
+    const copy=join(examples,'copied-suite.mjs');
+    copyFileSync(original,copy);
+    const ordinary=checkExample(copy);
+    assert.equal(ordinary.status,4);
+    const copiedReport=JSON.parse(ordinary.stdout);
+    assert.equal(copiedReport.summary.observedOperations,16);
+    assert.ok(copiedReport.details.coverage.every(c=>c.missingEvidence.includes('Declared source identity could not be verified.')));
+    writeFileSync(archivedLock,lockBytes);
+    // A directory junction also works on ordinary unprivileged Windows accounts.
+    const alias=join(temp,'example-alias');
+    symlinkSync(examples,alias,'junction');
+    assert.equal(checkExample(join(alias,'controller-loopback.mjs')).status,2);
+    // Reject a symlink inside the allowlisted package path, too.
+    const moved=join(installed,'moved-examples');
+    renameSync(examples,moved);
+    symlinkSync(moved,examples,'junction');
+    assert.equal(checkExample(original).status,2);
+    rmSync(examples);
+    renameSync(moved,examples);
     const overlap=spawnSync(process.execPath,[join(installed,bin),'check',
       join(installed,'examples','direct-overlap.mjs'),'--seed','3','--max-schedules','3','--json'],
       {cwd:temp,env,encoding:'utf8',timeout:125_000});
@@ -266,7 +315,7 @@ try {
     checks: {offlineInstall: true, esm: true, commonJsDynamicImport: true, projectCompilerTypes: true,
       testedTypeScript, controlledSinkStateTypes: true, fixtureExports: true,
       schemaExports: schemas.length, relativeSourceMaps: maps.length, cliBinVersion: true,
-      cliHelp: true, installedExample: true, installedCalibrationExample: true, installedOverlapExample: true},
+      cliHelp: true, installedExample: true, installedCalibrationExample: true, installedOverlapExample: true, installedOwnedListener: true},
   }));
 } finally {
   rmSync(temp, {recursive: true, force: true, maxRetries: 4, retryDelay: 150});

@@ -2,6 +2,9 @@ import {createHash} from 'node:crypto';
 import {open, realpath} from 'node:fs/promises';
 import {isAbsolute, relative, resolve, sep} from 'node:path';
 import type {IsolationSuite} from './types.js';
+import {isOwnedWritesRunner} from './owned-loopback.js';
+import {verifyOwnedSource} from './owned-source.js';
+import type {TrialRunner} from './trial-executor.js';
 import version from './version.js';
 
 const sourceByteLimit=16*1024*1024;
@@ -13,8 +16,9 @@ function below(root:string, file:string):boolean {
   return !!rel && !isAbsolute(rel) && rel!=='..' && !rel.startsWith(`..${sep}`);
 }
 
-export async function identifySources(suite:IsolationSuite):
+export async function identifySources(suite:IsolationSuite,runner?:TrialRunner):
     Promise<{digest:string;verified:boolean}> {
+  if(runner && isOwnedWritesRunner(runner))return verifyOwnedSource();
   const fallback={digest:createHash('sha256').update(JSON.stringify(suite.sourceFiles)).digest('hex'),verified:false};
   if (!suite.sourceFiles.length) return fallback;
   const names=[...new Set(suite.sourceFiles)].sort();

@@ -18,6 +18,7 @@ import {workerFraming,WorkerFrameLimit} from './worker-framing.js';
 export const requestCap=1_048_576;
 export const entryCap=2_097_152;
 export interface TrialWorkerInput {
+  readonly ownedWrite?:import('./owned-loopback.js').ListenerGrant;
   readonly observeDrain?:true;
   readonly attempt:string;
   readonly path:string;
@@ -213,7 +214,7 @@ const confirmedReads=new WeakMap<Trial,Readonly<WindowBinding & {digest:string}>
 export function confirmedDrainRead(trial:Trial){return confirmedReads.get(trial);}
 
 export function makeIsolatedTrialRunner(suiteFile:string,seed:number,sourceDigest?:string,reader?:DrainReader,
-    allocation?:{id:string;entryDigest:string}):TrialRunner {
+    allocation?:{id:string;entryDigest:string;ownedWrite?:import('./owned-loopback.js').ListenerGrant}):TrialRunner {
   // Begin snapshot immediately, but retain only a safe absent/present result.
   const entry=verifyEntry(suiteFile).catch(()=>undefined);
   return async (request,signal)=>{
@@ -227,7 +228,7 @@ export function makeIsolatedTrialRunner(suiteFile:string,seed:number,sourceDiges
       resolveLimits(request.limits);
       const inspection=reader && sourceDigest && request.expectedAdapter && request.expectedSetup
         ?{reader,sourceDigest,entryDigest:checked.entryDigest}:undefined;
-      const payload:TrialWorkerInput={...checked,...(inspection?{observeDrain:true as const}:{}),attempt:allocation?.id??randomUUID(), seed, request, ...(sourceDigest===undefined?{}:{sourceDigest})};
+      const payload:TrialWorkerInput={...checked,...(allocation?.ownedWrite?{ownedWrite:allocation.ownedWrite}:{}),...(inspection?{observeDrain:true as const}:{}),attempt:allocation?.id??randomUUID(), seed, request, ...(sourceDigest===undefined?{}:{sourceDigest})};
       const encoded=JSON.stringify(payload);
       if(Buffer.byteLength(encoded)>requestCap) return emptyTrial('inconclusive','LIMIT_REACHED');
       return await supervise(encoded,request,signal,payload.attempt,inspection);

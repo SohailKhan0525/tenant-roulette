@@ -874,3 +874,25 @@ option changes. The test keeps the controller-owned listener's two-operation
 observation outside the client process. The shipped CLI does not yet allocate
 those listeners outside the worker, so the real CLI still reports loopback
 ingress incomplete.
+
+Private CI [#32](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47366489429)
+passed all nine jobs at source `e99b4c16b6c97b77c0d83011e1d9c74bcf6c11af`
+with development archive SHA-256
+`ec497ad41b9d76ef8afebd27c8c091b5a41c2c8b810efad3b372307440a910ea`.
+
+## Development check: the installed controller-owned listener
+
+The canonical example is an explicit exception in location, not in identity:
+the controller and trial child each verify pinned copies of the three fixture
+modules, the package manifest and the byte-for-byte copy of the actual build
+lock in the archive. Other suites continue to use the regular source rules.
+The installed example ran eight trials, 16 operations and 32 receipts in a
+fresh offline consumer from a different directory. All eight trials drained
+and disposed. Invalid, copied and symlinked identities do not inherit the
+fixture's verification. A missing or expired independent read left the
+trial incomplete and retained its already accepted work and evidence.
+
+This is one package-owned, sequential example. The listener does not grant
+complete ingress or correlation coverage. A new release version must explicitly
+refresh the manifest and fixture pins from the exact build inputs, then retest
+the installed archive. No registry or public repository changes were made.

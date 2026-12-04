@@ -9,6 +9,7 @@ import { defaults, profileCaps, resolveLimits } from './limits.js';
 import { parseReplayWitness } from './witness.js';
 import { validateIsolationReport } from './report.js';
 import version from './version.js';
+import {ownedEntry} from './owned-source.js';
 import type { IsolationReport, ReplayWitness, RunLimits, RunOptions, Verdict } from './types.js';
 
 const exits: Readonly<Record<Verdict, number>> = Object.freeze({
@@ -97,6 +98,7 @@ async function regularFile(path: string, type: 'module'|'json'): Promise<string>
   if (!(type === 'module' ? /\.m?js$/iu : /\.json$/iu).test(input)) invalid();
   try {
     const canonical = await realpath(input);
+    if ((input===ownedEntry || canonical===ownedEntry) && input!==canonical) invalid();
     if (!(await stat(canonical)).isFile()) invalid();
     if (type === 'module' && !/\.m?js$/iu.test(canonical)) invalid();
     return localPath(canonical);

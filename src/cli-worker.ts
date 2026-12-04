@@ -3,6 +3,9 @@ import { createWriteStream } from 'node:fs';
 import { Socket } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import { flushWorkerLogs } from './flush-worker-logs.js';
+import {ownedEntry,verifyOwnedSource} from './owned-source.js';
+import {ownedWritesRunner} from './owned-loopback.js';
+import type {TrialRunner} from './trial-executor.js';
 import { inspectedNotesRunner } from './inspected-notes-runner.js';
 import * as api from './index.js';
 import { resolveLimits } from './limits.js';
@@ -48,6 +51,7 @@ async function run(): Promise<unknown> {
   resolveLimits(options.limits);
   // The path comes from an explicit CLI argument verified as a local .mjs/.js by the supervisor.
   const entry=await verifyEntry(req.suite);
+  if(entry.path===ownedEntry)await verifyOwnedSource();
   let createSuite: unknown, inspector: unknown, markerControl: unknown;
   try { ({default:createSuite, inspectedNotes:inspector, notesMarkerControl:markerControl}=await import(pathToFileURL(entry.path).href)); }
   catch { throw new TenantRouletteError('INVALID_SUITE', 'Could not import the suite module'); }
@@ -60,7 +64,7 @@ async function run(): Promise<unknown> {
   const entryAfterLoad=await verifyEntry(req.suite);
   if(entryAfterLoad.path!==entry.path||entryAfterLoad.entryDigest!==entry.entryDigest)
     throw new TenantRouletteError('REPLAY_MISMATCH','Suite entry changed during initialization.');
-  const identity=await identifySources(checked);
+  const identity=entry.path===ownedEntry?await verifyOwnedSource():await identifySources(checked);
   const markers:unknown[]=markerControl===undefined?[]:Array.isArray(markerControl)?markerControl:[markerControl];
   if(markerControl!==undefined && (typeof inspector!=='function' || markers.length<1 || markers.length>2))
     throw new TenantRouletteError('INVALID_SUITE','Invalid notes marker calibration declaration.');
@@ -75,7 +79,7 @@ async function run(): Promise<unknown> {
     markerIds.push(id);
   }
   const seed=witness?.seed??options.seed??1;
-  const runner=inspector!==undefined?inspectedNotesRunner(entry,seed,checked,identity,inspector,markerIds):makeIsolatedTrialRunner(entry.path,witness?.seed??options.seed??1,
+  const runner:TrialRunner=entry.path===ownedEntry?ownedWritesRunner(checked,seed,identity.digest,entry.entryDigest):inspector!==undefined?inspectedNotesRunner(entry,seed,checked,identity,inspector,markerIds):makeIsolatedTrialRunner(entry.path,witness?.seed??options.seed??1,
     identity.verified?identity.digest:undefined);
   const report:IsolationReport=witness
     ?await api.replayWithTrialExecutor(checked,witness,options,runner)

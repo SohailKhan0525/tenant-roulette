@@ -1,4 +1,6 @@
 // Internal worker entry point for one explicitly selected, trusted defensive test fixture.
+import {ownedEntry,verifyOwnedSource} from './owned-source.js';
+import {workerFixture} from './owned-loopback.js';
 import {createWriteStream} from 'node:fs';
 import {Socket} from 'node:net';
 import {pathToFileURL} from 'node:url';
@@ -69,6 +71,7 @@ async function run():Promise<Record<string,unknown>>{
     const current=await verifyEntry(input.path);
     if(current.path!==input.path||current.entryDigest!==input.entryDigest) return {kind:'mismatch'};
     if(abort.signal.aborted) return {kind:'cancelled'};
+    if(current.path===ownedEntry && (!input.ownedWrite || (await verifyOwnedSource()).digest!==input.sourceDigest))return {kind:'mismatch'};
     const {default:maker}=await import(pathToFileURL(current.path).href) as {default?:unknown};
     if(typeof maker!=='function') return {kind:'mismatch'};
     const suite=defineIsolationSuite(await (maker as SuiteModuleFactory)({
@@ -78,12 +81,19 @@ async function run():Promise<Record<string,unknown>>{
     const manifest=describeTrial(suite,request.scenarioId,request.operationIds,request.calibrationId);
     if(manifest.definitionDigest!==request.definitionDigest) return {kind:'mismatch'};
     if(input.sourceDigest!==undefined){
-      const actual=await identifySources(suite);
+      const actual=current.path===ownedEntry?await verifyOwnedSource():await identifySources(suite);
       if(!actual.verified||input.sourceDigest!==actual.digest) return {kind:'mismatch'};
     }
     if(abort.signal.aborted) return {kind:'cancelled'};
     let confirmedWindow:number|undefined;
-    const result=await runTrial(manifest.scenario,manifest.scenario.worlds[request.world],limits,abort.signal,
+    let selected=manifest.scenario;
+    if(input.ownedWrite){
+      const g=input.ownedWrite;
+      if(current.path!==ownedEntry || input.attempt!==g.attempt || !Array.isArray(g.ports) || g.ports.length!==2 ||
+         g.ports[0]===g.ports[1] || !g.ports.every(p=>Number.isInteger(p)&&p>0&&p<=65535))return {kind:'mismatch'};
+      selected={...selected,createFixture:workerFixture(g,selected.sinks[0]!.adapter)};
+    }
+    const result=await runTrial(selected,manifest.scenario.worlds[request.world],limits,abort.signal,
       request.schedule,request.expectedAdapter,request.expectedDigests,
       (stage,trial)=>checkpoint({kind:'checkpoint',stage,trial:portable(trial),
         definitionDigest:manifest.definitionDigest}),

@@ -96,7 +96,7 @@ async function replayImplementation(input:IsolationSuite,serialized:unknown,
   const limits=resolveLimits({...w.originalLimits,...options.limits});
   if(limits.lateObservationMs!==w.semantics.lateObservationMs||
      (Object.keys(limits) as (keyof RunLimits)[]).some(k=>limits[k]>w.originalLimits[k])) return replayError();
-  const source=await identifySources(suite);
+  const source=await identifySources(suite,trialRunner);
   if(!source.verified||source.digest!==w.sourceDigest) return replayError();
   return execute(suite,{...options,limits,seed:w.seed},w,{...scenario,operations:ops,
     responseProjections:scenario.responseProjections.filter(p=>selected.has(p.operationId))},trialRunner);
@@ -168,7 +168,7 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
   const start=Date.now();
   const runId=randomUUID();
   const signal=options.signal?AbortSignal.any([options.signal,deadline]):deadline;
-  const identity=await identifySources(suite);
+  const identity=await identifySources(suite,trialRunner);
   if(witness&&(!identity.verified||identity.digest!==witness.sourceDigest)) return replayError();
   const pending=witness?undefined:reserveStaticReportRows(suite,limits,identity.verified);
   const semantics=semanticsFor(limits);
@@ -386,7 +386,7 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
       missingEvidence:missing});
     pending?.scopes.delete(s.id);
     if(candidate&&adapter&&identity.verified&&!witness&&!stopReason){
-      const verified=await identifySources(suite);
+      const verified=await identifySources(suite,trialRunner);
       if(verified.verified&&verified.digest===identity.digest) {
         const plan=digestReplayPlan(s,undefined,semantics);
         const target=candidate.finding.signature;
