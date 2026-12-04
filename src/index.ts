@@ -25,6 +25,24 @@ export {createFunctionFixture} from './function-fixture.js';
 export {defaults, hardLimits, profileCaps} from './limits.js';
 
 type AttachedTrial=Trial&{adapter?:AdapterIdentity};
+
+// Restricted to the two-write notes calibration. Require a completed trial and a
+// supervisor-adjudicated direct finding on the same sink and observation.
+function supportsNotesControl(trial:AttachedTrial,kind:CalibrationKind,marker:boolean,operations:number):boolean{
+  if(operations!==2||trial.started!==operations||trial.settled!==operations||
+      trial.initial!=='verified'||trial.drain!=='verified'||trial.dispose!=='verified'||
+      trial.events.length>5||trial.findings.length>8)return false;
+  if(kind==='sink-bypass')return marker;
+  if(kind==='healthy')return trial.status==='no-violation-observed' && !trial.findings.length &&
+    trial.events.some(e=>e.effect.sinkId==='notes' && e.effect.stage==='committed');
+  if(kind!=='unauthorized-effect' && kind!=='late-effect')return false;
+  const direct=trial.findings.filter(f=>f.violation && f.sinkId==='notes' && f.effect &&
+    (f.code==='FOREIGN_TARGET'||f.code==='FORBIDDEN_EFFECT'));
+  if(trial.findings.some(f=>!direct.includes(f) && (f.code!=='LATE_EFFECT'||f.sinkId!=='notes')))return false;
+  return direct.some(f=>trial.events.some(e=>e.op.id===f.operationId && equalJson(e.effect,f.effect) &&
+    (kind==='unauthorized-effect' ? !e.late : e.late && trial.findings.some(l=>l.code==='LATE_EFFECT' &&
+      l.operationId===e.op.id && l.effect && equalJson(l.effect,e.effect)))));
+}
 const runtime=():RuntimeIdentity=>({node:process.versions.node,platform:process.platform,arch:process.arch});
 const semanticsFor=(limits:RunLimits):ReplaySemantics=>({lateObservationMs:limits.lateObservationMs,
   comparison:'exact-json-owned-view-v1',scheduler:'identified-cooperative-gates-v1'});
@@ -134,6 +152,7 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
   for(const s of replayScenario?[replayScenario]:suite.scenarios){
     let adapter:AdapterIdentity|undefined;
     let scenarioComplete=0;
+    const effectControls=new Set<CalibrationKind>();
     const markerGrades=new Map<string,boolean>();
     let seal=true, reset=true;
     const gates=new Map<string,import('./types.js').GateKey>();
@@ -233,6 +252,9 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
       }
       const passed=!!(markerGrades.get(control.id)!==false&&a?.adapter&&adapter&&equalJson(adapter,a.adapter)&&result&&
         control.acceptableVerdicts.includes(result)&&control.requiredFindingCodes.every(x=>codes.includes(x)));
+      if(passed && a && control.surfaceIds.length===1 && control.surfaceIds[0]==='effect:notes' &&
+          supportsNotesControl(a,control.kind,markerGrades.get(control.id)===true,s.operations.length))
+        effectControls.add(control.kind);
       calibration.push({caseId:control.id,scenarioId:s.id,kind:control.kind,surfaceIds:control.surfaceIds,
         adapterDigests:a?.adapter?{[a.adapter.id]:a.adapter.sourceDigest}:{},expectedVerdicts:control.acceptableVerdicts,
         requiredCodes:control.requiredFindingCodes,actualVerdict:result,actualCodes:codes,
@@ -244,9 +266,10 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
     const authorityCoverage=adapter?[covered(`ingress:${adapter.id}`,['healthy','wrong-authority']),
       covered(`correlation:${adapter.id}`,['missing-ticket','ticket-swap'])]:[];
     const responseCoverage=s.responseProjections.map(p=>covered(`response:${p.operationId}`,['foreign-data']));
-    // A passed bypass control can mean only that an observation gap was detected.
-    // Calibration records currently carry no independent, sink-specific bypass proof.
-    const effectCoverage=s.sinks.map(x=>({surfaceId:`effect:${x.id}`,status:'incomplete' as const}));
+    const requiredEffectControls:CalibrationKind[]=['healthy','unauthorized-effect','sink-bypass','late-effect'];
+    const effectCoverage=s.sinks.map(sink=>({surfaceId:`effect:${sink.id}`,
+      status:sink.id==='notes' && requiredEffectControls.every(kind=>effectControls.has(kind) &&
+        calibration.filter(c=>c.scenarioId===s.id && c.kind===kind && c.surfaceIds.includes('effect:notes')).length===1)?'complete' as const:'incomplete' as const}));
     const missing:string[]=[];
     if(!adapter||![...authorityCoverage,...responseCoverage,...effectCoverage].every(c=>c.status==='complete'))
       missing.push(witness?'Replay verifies the selected finding, not completeness of all surfaces.':'Required calibration evidence is incomplete.');

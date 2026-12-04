@@ -586,3 +586,18 @@ missing, stale, unchanged or corrupted observations fail that control,
 even when they produce the same observation-gap finding. No subject trial
 earns credit from the marker. The declared effect surface and overall
 calibration remain incomplete pending the other required proofs.
+
+## Exact-scoped effect eligibility
+
+A narrowly defined notes scenario now earns one effect-coverage row only with
+all four required controls in that same directed scope: healthy committed
+work, a timely synthetic forbidden observation, a late synthetic observation,
+and the independently confirmed controller marker. The late test delays
+observation only, not business writes. An absent or stale marker, a gap-only
+diagnosis, duplicate controls, missing control classes, and a late observation
+mislabelled as timely all keep the surface incomplete.
+
+The verified Linux case marked `alpha-view/effect:notes` complete, leaving the
+other direction and ingress, correlation and response rows incomplete.
+The installed CLI therefore still reports overall inconclusive. No production
+coverage or historical-vulnerability reproduction is claimed.
