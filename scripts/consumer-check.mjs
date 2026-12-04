@@ -79,7 +79,7 @@ try {
   assert.equal(new Set(entries).size, entries.length, 'Duplicate paths in tarball inventory.');
   for (const entry of entries) {
     assert(
-      /^(?:package\.json|README\.md|LICENSE|dist\/[\w./-]+\.(?:js(?:\.map)?|d\.ts(?:\.map)?)|schemas\/[\w./-]+\.json|examples\/(?:local|calibration)-suite\.mjs)$/u.test(entry),
+      /^(?:package\.json|README\.md|LICENSE|dist\/[\w./-]+\.(?:js(?:\.map)?|d\.ts(?:\.map)?)|schemas\/[\w./-]+\.json|examples\/(?:(?:local|calibration)-suite|direct-overlap)\.mjs)$/u.test(entry),
       `Unexpected packed file: ${entry}`,
     );
     assert(!entry.split('/').includes('..'), `Unsafe packed path: ${entry}`);
@@ -244,6 +244,20 @@ try {
         assert.equal(surface.status,exercised?'complete':'incomplete');
       }
     }
+    const overlap=spawnSync(process.execPath,[join(installed,bin),'check',
+      join(installed,'examples','direct-overlap.mjs'),'--seed','3','--max-schedules','3','--json'],
+      {cwd:temp,env,encoding:'utf8',timeout:125_000});
+    assert.ifError(overlap.error);
+    assert.equal(overlap.status,4,overlap.stderr+overlap.stdout);
+    const overlapReport=JSON.parse(overlap.stdout);
+    assert.equal(overlapReport.verdict,'inconclusive');
+    assert.equal(overlapReport.summary.trials,19);
+    const [healthy]=overlapReport.details.calibration;
+    assert.equal(healthy.status,'passed');
+    const overlapTrial=overlapReport.details.trials.find(t=>t.id===healthy.trialIds[0]);
+    const rendezvous=overlapTrial.decisionTape.find(d=>d.release.label==='before-own-save');
+    assert.deepEqual(rendezvous.enabled.filter(gate=>gate.label==='before-own-save')
+      .map(gate=>gate.operationId).sort(),['first-save','second-save']);
   }
 
   console.log(JSON.stringify({
@@ -252,7 +266,7 @@ try {
     checks: {offlineInstall: true, esm: true, commonJsDynamicImport: true, projectCompilerTypes: true,
       testedTypeScript, controlledSinkStateTypes: true, fixtureExports: true,
       schemaExports: schemas.length, relativeSourceMaps: maps.length, cliBinVersion: true,
-      cliHelp: true, installedExample: true, installedCalibrationExample: true},
+      cliHelp: true, installedExample: true, installedCalibrationExample: true, installedOverlapExample: true},
   }));
 } finally {
   rmSync(temp, {recursive: true, force: true, maxRetries: 4, retryDelay: 150});

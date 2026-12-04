@@ -757,3 +757,13 @@ reservation. Uninspected trials do not wait for this optional step.
 A separate status-only CLI result in the same job has not been attributed
 to this read. Local regression cases verify on-time acceptance and late
 decline; results on a fresh Windows run are required.
+
+## Shipped direct overlap example
+
+The asynchronous direct example uses the same owned synthetic fixture
+for both subject and healthy control. At seed 3, the report's decision
+tape confirms both authorized own-record handlers were parked together
+before either writes. The regression separately verifies receiver receipts,
+unchanged state while parked, final state, and no overlap when bypassing
+only the rendezvous. This is fixture-specific healthy evidence, not
+independent ingress proof or a clean subject verdict.
