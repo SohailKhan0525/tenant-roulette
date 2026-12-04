@@ -173,3 +173,14 @@ rejection of a snapshot for the wrong expected world. Oversized or unsent setup
 messages are not retained. The new 86-file development archive installed offline
 on Linux. This revision still needs a fresh OS matrix and does not stream
 individual operations or provide durable supervisor recovery.
+
+## Matched setup-frame overhead
+
+[Benchmark](../bench/setup-frame-benchmark.mjs) and [raw paired timings](../bench/setup-frame-samples.jsonl) were collected for private code commit `fb009475cce8c77f65d438f25d2c159b6f529293` on Linux x64, Node 24.22.3. Reproduce from the repository root using `pnpm build && node bench/setup-frame-benchmark.mjs`. Each fixture used six warm-up pairs and 40 measured pairs with alternating order, two ordinary authorized writes, a fresh worker per arm, and the same seed and schedule. Every pair's returned data matched.
+
+| Fixture | Median without | Median with | Median within-pair change | 95% paired bootstrap interval |
+| --- | ---: | ---: | ---: | ---: |
+| In-memory example | 85.73 ms | 86.50 ms | −1.31 ms | −2.77 to +2.16 ms |
+| SQLite notes | 65.95 ms | 67.44 ms | +1.24 ms | −0.63 to +2.52 ms |
+
+The interval resamples the 40 within-pair differences 25,000 times and uses empirical 2.5% and 97.5% quantiles (Python Random seed 1). Both intervals include zero. This measurement did not resolve a consistent small effect above fresh-process timing variation on this one host. It excludes computing the expected world digest before a trial and does not measure near-cap snapshots or large schedules.
