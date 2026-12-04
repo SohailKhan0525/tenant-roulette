@@ -2,7 +2,7 @@ import {consumeNotesMarker} from './inspected-notes-runner.js';
 import {createDeadline} from './deadline.js';
 import {randomUUID} from 'node:crypto';
 import {equalJson,projectJson} from './json.js';
-import {consumeMissingTicketCheck,isOwnedWritesRunner,takeListenerObservation} from './owned-loopback.js';
+import {consumeCopyControlCheck,isOwnedWritesRunner,takeListenerObservation} from './owned-loopback.js';
 import {identifySources} from './identity.js';
 import {resolveLimits} from './limits.js';
 import {defineIsolationSuite} from './validation.js';
@@ -211,7 +211,7 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
     let scenarioComplete=0;
     const responseControls=new Set<string>();
     const effectControls=new Set<CalibrationKind>();
-    const missingTicketChecks=new Set<string>();
+    const copyControlChecks=new Set<string>();
     const markerGrades=new Map<string,boolean>();
     let seal=true, reset=true;
     const gates=new Map<string,import('./types.js').GateKey>();
@@ -250,7 +250,7 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
         : await runTrial(selected,world,limits,signal,opts,adapter,witness?.adapterDigests);
       const observation=trialRunner && isOwnedWritesRunner(trialRunner)?takeListenerObservation(result):undefined;
       if(role==='control' && calibrationId && trialRunner && isOwnedWritesRunner(trialRunner) &&
-        consumeMissingTicketCheck(result,calibrationId))missingTicketChecks.add(calibrationId);
+        consumeCopyControlCheck(result,calibrationId))copyControlChecks.add(calibrationId);
       const marker=role==='control' && calibrationId ? consumeNotesMarker(result,s.id,calibrationId):undefined;
       if(trialRunner) result=adjudicateCompletedTrial(result,selected,world,limits,adapter,witness?.adapterDigests);
       if(marker!==undefined && calibrationId)markerGrades.set(calibrationId,marker && result.status==='inconclusive' &&
@@ -358,8 +358,8 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
       }
       const declaredResponses=control.kind==='foreign-data'
         ?control.surfaceIds.filter(surface=>surface.startsWith('response:')):[];
-      const needsListenerCheck=control.kind==='missing-ticket' && trialRunner && isOwnedWritesRunner(trialRunner);
-      const passed=!!((!needsListenerCheck || missingTicketChecks.has(control.id)) && declaredResponses.every(surface=>observedResponses.includes(surface))&&
+      const needsListenerCheck=(control.kind==='missing-ticket' || control.kind==='ticket-swap') && trialRunner && isOwnedWritesRunner(trialRunner);
+      const passed=!!((!needsListenerCheck || copyControlChecks.has(control.id)) && declaredResponses.every(surface=>observedResponses.includes(surface))&&
         markerGrades.get(control.id)!==false&&a?.adapter&&adapter&&equalJson(adapter,a.adapter)&&result&&
         control.acceptableVerdicts.includes(result)&&control.requiredFindingCodes.every(x=>codes.includes(x)));
       if(passed)for(const surface of observedResponses)responseControls.add(surface);

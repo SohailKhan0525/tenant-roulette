@@ -10,7 +10,7 @@ import {resolveLimits} from '../dist/limits.js';
 import {ownedEntry,verifyOwnedSource} from '../dist/owned-source.js';
 import suite from '../examples/controller-loopback.mjs';
 import {validateIsolationReport} from '../dist/report.js';
-import {allocateWrites,takeListenerObservation} from '../dist/owned-loopback.js';
+import {allocateWrites,balancedLabels,takeListenerObservation} from '../dist/owned-loopback.js';
 
 test('CLI runs sequential subjects and both healthy listener rendezvous',()=>{
   const run=spawnSync(process.execPath,['dist/cli.js','check','examples/controller-loopback.mjs',
@@ -18,12 +18,12 @@ test('CLI runs sequential subjects and both healthy listener rendezvous',()=>{
   assert.equal(run.status,4);
   const r=JSON.parse(run.stdout);
   assert.equal(r.verdict,'inconclusive');
-  assert.equal(r.summary.trials,10);
-  assert.equal(r.summary.observedOperations,20);
-  assert.equal(r.summary.incompleteTrials,2);
-  const gaps=r.details.calibration.filter(c=>c.kind==='missing-ticket');
-  assert.equal(gaps.length,2);
-  assert.ok(gaps.every(c=>c.status==='passed' && c.actualVerdict==='inconclusive' && c.actualCodes.includes('UNATTRIBUTED_EFFECT')));
+  assert.equal(r.summary.trials,12);
+  assert.equal(r.summary.observedOperations,24);
+  assert.equal(r.summary.incompleteTrials,4);
+  const gaps=r.details.calibration.filter(c=>c.kind==='missing-ticket'||c.kind==='ticket-swap');
+  assert.equal(gaps.length,4);
+  assert.ok(gaps.every(c=>c.status==='passed' && c.actualVerdict==='inconclusive' && c.actualCodes.includes(c.kind==='missing-ticket'?'UNATTRIBUTED_EFFECT':'RECEIVER_BINDING_MISMATCH')));
   for(const t of r.details.trials){
     if(gaps.some(c=>c.trialIds.includes(t.id))){
       assert.equal(t.listenerObservation,undefined);
@@ -183,15 +183,28 @@ test('missing copied associations require the exact terminal attempt and intact 
         expectedSetup:describeSetup(scenario,world),expectedAdapter:scenario.sinks[0].adapter,
         limits:resolveLimits({lateObservationMs:0}),schedule:{strategy:'seeded',seed:3}},signal);
       trials.push(t);
-      assert.equal(await a.matchesMissingCopies(t),true);
+      assert.equal(await a.matchesNegativeCopies(t),true);
       assert.equal(confirmedDrainRead(t),undefined);
       assert.equal(takeListenerObservation(t),undefined);
     }
     const [a]=allocations,[own,other]=trials;
-    assert.equal(await a.matchesMissingCopies(other),false);
-    assert.equal(await a.matchesMissingCopies({...own}),false);
+    assert.equal(await a.matchesNegativeCopies(other),false);
+    assert.equal(await a.matchesNegativeCopies({...own}),false);
     const [first]=own.events;
     own.events=[first,first];
-    assert.equal(await a.matchesMissingCopies(own),false);
+    assert.equal(await a.matchesNegativeCopies(own),false);
   }finally{await Promise.all(allocations.map(a=>a.close()));}
+});
+
+test('exchange requires both receiver pairs and changes only the copied binding',()=>{
+  const actors=['alpha','beta'];
+  const pairs=actors.map((receiverBinding,i)=>['attempted','committed'].map((stage,j)=>({
+    receiverBinding,stage,seq:2*i+j+1,effectId:'effect-'+i
+  })));
+  const exchange=pairs.map((pair,i)=>pair.map(e=>({...e,receiverBinding:actors[1-i]})));
+  assert.equal(balancedLabels(pairs,exchange),true);
+  for(const copies of [pairs,[exchange[0]], [exchange[0],exchange[0]],
+    [exchange[0],pairs[1]], [exchange[0],[exchange[1][0],exchange[1][0]]]]){
+    assert.equal(balancedLabels(pairs,copies),false);
+  }
 });

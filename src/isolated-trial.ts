@@ -211,8 +211,11 @@ interface WindowBinding {
 }
 type DrainReader=(binding:Readonly<WindowBinding>,signal:AbortSignal)=>Promise<{attempt:string;digest:string}>;
 const confirmedReads=new WeakMap<Trial,Readonly<WindowBinding & {digest:string}>>();
-const missingCopyFinals=new WeakMap<Trial,string>();
-export function isMissingCopyFinal(trial:Trial,attempt:string){return missingCopyFinals.get(trial)===attempt;}
+const copyFinals=new WeakMap<Trial,{attempt:string;control:string}>();
+export function isCopyControlFinal(trial:Trial,attempt:string,control:string){
+  const final=copyFinals.get(trial);
+  return final?.attempt===attempt && final.control===control;
+}
 export function confirmedDrainRead(trial:Trial){return confirmedReads.get(trial);}
 
 export function makeIsolatedTrialRunner(suiteFile:string,seed:number,sourceDigest?:string,reader?:DrainReader,
@@ -234,13 +237,13 @@ export function makeIsolatedTrialRunner(suiteFile:string,seed:number,sourceDiges
       const encoded=JSON.stringify(payload);
       if(Buffer.byteLength(encoded)>requestCap) return emptyTrial('inconclusive','LIMIT_REACHED');
       return await supervise(encoded,request,signal,payload.attempt,inspection,
-        !!allocation?.ownedWrite && request.calibrationId===request.scenarioId+'-missing-ticket');
+        !!allocation?.ownedWrite && [request.scenarioId+'-missing-ticket',request.scenarioId+'-label-exchange'].includes(request.calibrationId??''));
     } catch {return emptyTrial('error','FIXTURE_ERROR');}
   };
 }
 
 function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attempt:string,
-    inspection?:{reader:DrainReader;sourceDigest:string;entryDigest:string},missingCopyControl=false):Promise<Trial&{adapter?:AdapterIdentity}> {
+    inspection?:{reader:DrainReader;sourceDigest:string;entryDigest:string},copyControl=false):Promise<Trial&{adapter?:AdapterIdentity}> {
   return new Promise(done=>{
     const env:NodeJS.ProcessEnv={};
     for(const key of ['PATH','Path','SYSTEMROOT','SystemRoot','WINDIR','TEMP','TMP','TMPDIR','LANG','LC_ALL']){
@@ -431,10 +434,10 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
         const completed=decode(final.trial,request);
         if(checkpoint?.status==='violation'&&completed.status!=='violation') return done(recover(emptyTrial('error','FIXTURE_ERROR')));
         try {
-          if(missingCopyControl && inspection && !invalidFrames && !aborting && !signal.aborted && setup &&
+          if(copyControl && request.calibrationId && inspection && !invalidFrames && !aborting && !signal.aborted && setup &&
               completed.status==='inconclusive' && completed.dispose==='verified' &&
               equalJson(completed.initialState,setup.state) && equalJson(completed.adapter,setup.adapter))
-            missingCopyFinals.set(completed,attempt);
+            copyFinals.set(completed,{attempt,control:request.calibrationId});
           if(observed && !invalidFrames && !aborting && !signal.aborted && final.confirmedWindow===windowSeq && windowSeq!==undefined && final.seq===windowSeq+1 &&
               checkpoint && equalJson(checkpoint.decisions,completed.decisions) && equalJson(checkpoint.events,completed.events) &&
               equalJson([...checkpoint.responses],[...completed.responses]) && equalJson([...checkpoint.ingress],[...completed.ingress]) &&

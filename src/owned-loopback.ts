@@ -6,7 +6,7 @@ import {ownedEntry} from './owned-source.js';
 import type {Trial} from './trial.js';
 import type {TrialRunner} from './trial-executor.js';
 import type {IsolationSuite,ListenerObservation} from './types.js';
-import {confirmedDrainRead,emptyTrial,isMissingCopyFinal,makeIsolatedTrialRunner} from './isolated-trial.js';
+import {confirmedDrainRead,emptyTrial,isCopyControlFinal,makeIsolatedTrialRunner} from './isolated-trial.js';
 import type {ClientRequest} from 'node:http';
 import {createControlledMemoryFixtureState} from './function-fixture.js';
 import {equalJson} from './json.js';
@@ -22,10 +22,10 @@ export function takeListenerObservation(trial:Trial){
 }
 
 // A terminal negative comparison is separate from a confirmed healthy window.
-const missingCopies=new WeakMap<Trial,string>();
-export function consumeMissingTicketCheck(trial:Trial,caseId:string){
-  const matched=missingCopies.get(trial)===caseId;
-  missingCopies.delete(trial);
+const negativeCopies=new WeakMap<Trial,string>();
+export function consumeCopyControlCheck(trial:Trial,caseId:string){
+  const matched=negativeCopies.get(trial)===caseId;
+  negativeCopies.delete(trial);
   return matched;
 }
 
@@ -70,7 +70,17 @@ export function workerFixture(grant:ListenerGrant,adapter:AdapterIdentity,omitCo
   };
 }
 
-export async function allocateWrites(s:ScenarioSpec,world:World,signal:AbortSignal,requireOverlap=false){
+// Compare the actual outbound copies to the separately retained receiver pairs.
+export function balancedLabels(original:EffectReceipt[][],copies:EffectReceipt[][]):boolean {
+  return original.length===2 && copies.length===2 && actors.every((actor,i)=>{
+    const pair=original[i],copy=copies[i],other=actors[1-i];
+    return pair?.length===2 && copy?.length===2 && pair.every((e,j)=>
+      e.stage===(j===0?'attempted':'committed') && e.receiverBinding===actor &&
+      equalJson(copy[j],{...e,receiverBinding:other}));
+  });
+}
+
+export async function allocateWrites(s:ScenarioSpec,world:World,signal:AbortSignal,requireOverlap=false,exchangeLabels=false){
   const attempt=randomUUID(),servers:Server[]=[],ports:number[]=[];
   const principals=Object.fromEntries(s.actors.map(a=>[a.id,a.principal]));
   const adapter=s.sinks[0]!.adapter,keys={alpha:'a',beta:'b'};
@@ -82,7 +92,7 @@ export async function allocateWrites(s:ScenarioSpec,world:World,signal:AbortSign
   const rendezvous=new EventEmitter();
   const closed=new AbortController();
   const lifetime=AbortSignal.any([signal,closed.signal]);
-  const bySlot:EffectReceipt[][]=[];
+  const bySlot:EffectReceipt[][]=[],sentCopies:EffectReceipt[][]=[];
   let invalid=false,overlapped=false;
   const close=async()=>{
     closed.abort();
@@ -133,7 +143,9 @@ export async function allocateWrites(s:ScenarioSpec,world:World,signal:AbortSign
           bySlot[ordinal]=pair;
           const drain=await store.state.drain(signal);
           if(result.kind!=='allowed')throw Error();
-          const reply:Reply={authority,result:{...result,code:'200'},effects:pair,drain};
+          const copied=exchangeLabels?pair.map(e=>({...e,receiverBinding:actors[1-ordinal]!})):pair;
+          if(exchangeLabels)sentCopies[ordinal]=copied;
+          const reply:Reply={authority,result:{...result,code:'200'},effects:copied,drain};
           res.writeHead(200,{connection:'close'}).end(JSON.stringify(reply));
         }catch{invalid=true;res.destroy();}
       });
@@ -158,12 +170,18 @@ export async function allocateWrites(s:ScenarioSpec,world:World,signal:AbortSign
         witnessed=snapshot;
         return {attempt,digest};
       },
-      async matchesMissingCopies(trial:Trial){
-        if(!isMissingCopyFinal(trial,attempt)||lifetime.aborted||invalid||!requireOverlap||!overlapped||seen.size!==2||effects.length!==4||
+      async matchesNegativeCopies(trial:Trial){
+        const control=s.id+(exchangeLabels?'-label-exchange':'-missing-ticket');
+        if(!isCopyControlFinal(trial,attempt,control)||lifetime.aborted||invalid||!requireOverlap||!overlapped||seen.size!==2||effects.length!==4||
           trial.status!=='inconclusive'||trial.initial!=='verified'||trial.drain!=='verified'||trial.dispose!=='verified'||
-          trial.started!==2||trial.settled!==2||trial.events.length!==2||!equalJson(initial,trial.initialState)||
-          !trial.findings.some(f=>f.code==='UNATTRIBUTED_EFFECT' && f.sinkId==='store')||
+          trial.started!==2||trial.settled!==2||!equalJson(initial,trial.initialState)||
           trial.findings.some(f=>f.violation))return false;
+        if(exchangeLabels){
+          const mismatches=trial.findings.filter(f=>f.code==='RECEIVER_BINDING_MISMATCH');
+          if(trial.events.length!==0 || !balancedLabels(bySlot,sentCopies) || mismatches.length!==4 ||
+            !actors.every(actor=>mismatches.filter(f=>f.operationId===actor && f.sinkId==='store').length===2))return false;
+        }else if(trial.events.length!==2 || !trial.findings.some(f=>f.code==='UNATTRIBUTED_EFFECT' && f.sinkId==='store') ||
+          !trial.events.every((event,j)=>!event.late && event.op.id==='beta' && equalJson(event.effect,bySlot[1]?.[j])))return false;
         const final=await store.state.drain(lifetime);
         return !lifetime.aborted && equalJson(trial.final,final.finalState) && equalJson(trial.seals,final.seals) &&
           actors.every((actor,i)=>{
@@ -173,7 +191,7 @@ export async function allocateWrites(s:ScenarioSpec,world:World,signal:AbortSign
               equalJson(trial.ingress.get(actor),[authorities[i]]) && pair?.length===2 &&
               pair[0]?.stage==='attempted' && pair[1]?.stage==='committed' &&
               pair.every(e=>e.receiverBinding===actor);
-          }) && trial.events.every((event,j)=>!event.late && event.op.id==='beta' && equalJson(event.effect,bySlot[1]![j]));
+          });
       },
       qualify(trial:Trial & {adapter?:AdapterIdentity}):typeof trial{
         confirmedWrites.delete(trial);
@@ -206,11 +224,12 @@ export function ownedWritesRunner(checked:IsolationSuite,seed:number,sourceDiges
   const runner:TrialRunner=async(request,signal)=>{
     const scenario=checked.scenarios.find(s=>s.id===request.scenarioId);
     if(!scenario || !['http-first','http-second'].includes(scenario.id) ||
-       request.operationIds.join(',')!=='alpha,beta'||(request.calibrationId && ![scenario.id+'-healthy',scenario.id+'-missing-ticket'].includes(request.calibrationId)))
+       request.operationIds.join(',')!=='alpha,beta'||(request.calibrationId && ![scenario.id+'-healthy',scenario.id+'-missing-ticket',scenario.id+'-label-exchange'].includes(request.calibrationId)))
       return emptyTrial('inconclusive','OBSERVER_GAP');
     const active=AbortSignal.any([signal,AbortSignal.timeout(request.limits.trialTimeoutMs)]);
+    const exchange=request.calibrationId===scenario.id+'-label-exchange';
     let allocation:Awaited<ReturnType<typeof allocateWrites>>;
-    try{allocation=await allocateWrites(scenario,scenario.worlds[request.world],active,request.calibrationId!==undefined);}
+    try{allocation=await allocateWrites(scenario,scenario.worlds[request.world],active,request.calibrationId!==undefined,exchange);}
     catch{return signal.aborted?emptyTrial('cancelled','SCHEDULE_MISMATCH'):
       active.aborted?emptyTrial('inconclusive','SCHEDULE_MISMATCH'):emptyTrial('error','FIXTURE_ERROR');}
     try{
@@ -218,11 +237,11 @@ export function ownedWritesRunner(checked:IsolationSuite,seed:number,sourceDiges
         {id:allocation.grant.attempt,entryDigest,ownedWrite:allocation.grant});
       const trial=await child({...request,expectedAdapter:request.expectedAdapter??scenario.sinks[0]!.adapter},active);
       if(active.aborted && !signal.aborted && trial.status==='cancelled')return {...trial,status:'inconclusive'};
-      if(request.calibrationId===scenario.id+'-missing-ticket'){
+      if(request.calibrationId && (exchange || request.calibrationId===scenario.id+'-missing-ticket')){
         // Recovered prefixes cannot have verified disposal. Compare only this
         // child's terminal result while its supervisor allocation is still open.
         try{
-          if(await allocation.matchesMissingCopies(trial))missingCopies.set(trial,request.calibrationId);
+          if(await allocation.matchesNegativeCopies(trial))negativeCopies.set(trial,request.calibrationId);
         }catch{ /* Missing optional comparison leaves the control unconfirmed. */ }
         return trial;
       }

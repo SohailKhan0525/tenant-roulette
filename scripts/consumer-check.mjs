@@ -253,20 +253,20 @@ try {
     assert.equal(ownedReport.verdict,'inconclusive');
     assert.equal(ownedReport.details.identity.sourceCoverage,'declared-files-and-lockfile');
     assert.ok(ownedReport.details.coverage.every(c=>c.authorityCoverage.every(s=>s.status==='incomplete')));
-    assert.deepEqual(ownedReport.details.calibration.map(c=>[c.kind,c.status]),[['healthy','passed'],['missing-ticket','passed'],['healthy','passed'],['missing-ticket','passed']]);
+    assert.deepEqual(ownedReport.details.calibration.map(c=>[c.kind,c.status]),[['healthy','passed'],['missing-ticket','passed'],['ticket-swap','passed'],['healthy','passed'],['missing-ticket','passed'],['ticket-swap','passed']]);
     assert.equal(ownedReport.details.trials.filter(t=>t.listenerObservation==='two-own-writes').length,6);
     assert.equal(ownedReport.details.trials.filter(t=>t.listenerObservation==='two-overlapping-own-writes').length,2);
-    assert.equal(ownedReport.summary.trials,10);
-    assert.equal(ownedReport.summary.observedOperations,20);
-    const affected=ownedReport.details.calibration.filter(c=>c.kind==='missing-ticket').map(c=>{
+    assert.equal(ownedReport.summary.trials,12);
+    assert.equal(ownedReport.summary.observedOperations,24);
+    const affected=ownedReport.details.calibration.filter(c=>c.kind==='missing-ticket'||c.kind==='ticket-swap').map(c=>{
       assert.equal(c.actualVerdict,'inconclusive');
-      assert.ok(c.actualCodes.includes('UNATTRIBUTED_EFFECT'));
+      assert.ok(c.actualCodes.includes(c.kind==='missing-ticket'?'UNATTRIBUTED_EFFECT':'RECEIVER_BINDING_MISMATCH'));
       return ownedReport.details.trials.find(t=>t.id===c.trialIds[0]);
     });
     assert.ok(affected.every(t=>t.verdict==='inconclusive' && !Object.hasOwn(t,'listenerObservation') &&
       t.operationsSettled===2 && t.disposeStatus==='verified' && t.drainStatus==='failed'));
     assert.equal(ownedReport.summary.observedReceipts,32+affected.reduce((n,t)=>n+t.receiptsObserved,0));
-    assert.equal(ownedReport.summary.incompleteTrials,2);
+    assert.equal(ownedReport.summary.incompleteTrials,4);
     assert.ok(ownedReport.details.trials.filter(t=>!affected.includes(t)).every(t=>t.drainStatus==='verified' && t.disposeStatus==='verified'));
     assert.ok(Buffer.byteLength(owned.stdout)<32768);
     assert.doesNotMatch(owned.stdout,/Synthetic [AB]|x-owned-attempt|127\.0\.0\.1|\/own-record|"(?:authorization|ports|ticket|receiverBinding)"/i);
@@ -290,7 +290,7 @@ try {
     assert.equal(ordinary.status,4);
     const copiedReport=JSON.parse(ordinary.stdout);
     assert.ok(copiedReport.details.trials.every(t=>!Object.hasOwn(t,'listenerObservation')));
-    assert.equal(copiedReport.summary.observedOperations,20);
+    assert.equal(copiedReport.summary.observedOperations,24);
     assert.ok(copiedReport.details.coverage.every(c=>c.missingEvidence.includes('Declared source identity could not be verified.')));
     writeFileSync(archivedLock,lockBytes);
     // A directory junction also works on ordinary unprivileged Windows accounts.

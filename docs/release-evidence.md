@@ -967,3 +967,25 @@ overlap observation. Both missing-ticket control trials remained inconclusive
 and emitted no listener observation. This does not prove balanced association
 detection; ingress, correlation and the overall suite verdict did not
 become complete. No real tenant data are involved.
+
+Private CI [#36](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47376762314)
+passed all nine jobs on source `359c04c2701726c54d9c930a15a14c4b04ad7437`,
+with exact development archive SHA-256
+`40ba184fb4fd9ac0f4df4c89bdcf16e96eae0a8eb7012a0758f7c86df4685e9b`.
+
+## Development check: exchanged diagnostic associations
+
+The installed canonical example separately checks a balanced exchange on
+copies of two observed write pairs. The package-owned listeners complete
+the same ordinary own-row writes and retain their actual receiver stream.
+Only the copied diagnostic association is changed. The supervisor checks
+the exact attempt, both operation slots, four copies, responses, final rows
+and seals. Omission, duplication, a partial change or unchanged copies do
+not qualify as a balanced exchange.
+
+At one schedule per scenario the CLI completed 12 trials, 24 ordinary
+operations and 36 accepted observer receipts. Both healthy controls
+retained overlap confirmation, and both omission and both exchange controls
+stayed inconclusive with the expected diagnosis. The bounded example still
+does not establish independent same-actor correlation or general ingress
+coverage. All fixture data are synthetic.
