@@ -1103,3 +1103,16 @@ responses are observed as part of the ordinary run but are not declared
 as protected comparison surfaces in that direction. The expected overall
 verdict remains inconclusive: ingress, correlation and store-effect
 coverage are separate and remain incomplete.
+
+## Development check: exact paired receipt association
+
+The canonical paired fixture compares two independently observed writes by
+the same actor. A healthy overlapping window is required, as are verified
+omission and balanced exchange of copied receipt labels. The listener
+reconciles both rejected omission stages against its own original slot;
+a generic unattributed notification is not equivalent. The duplicate-label
+comparator is separately observed and cannot earn balanced-exchange credit.
+
+Only the paired fixture's receipt association surface can earn this grade.
+Its overall result stays inconclusive. This check does not establish ingress
+authority, store-effect coverage, or general coverage for other fixtures.

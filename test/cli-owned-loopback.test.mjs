@@ -4,7 +4,7 @@ import {spawnSync} from 'node:child_process';
 import {request} from 'node:http';
 import {channel} from 'node:diagnostics_channel';
 import {once} from 'node:events';
-import {confirmedDrainRead,makeIsolatedTrialRunner,verifyEntry} from '../dist/isolated-trial.js';
+import {confirmedDrainRead,takeMissingCopies,makeIsolatedTrialRunner,verifyEntry} from '../dist/isolated-trial.js';
 import {describeSetup,describeTrial} from '../dist/trial-executor.js';
 import {resolveLimits} from '../dist/limits.js';
 import {ownedEntry,verifyOwnedSource} from '../dist/owned-source.js';
@@ -219,7 +219,7 @@ test('exchange requires both receiver pairs and changes only the copied binding'
 test('same principal, separate declared slots distinguish copied labels after both real writes',async()=>{
   const entry=await verifyEntry(ownedEntry),identity=await verifyOwnedSource();
   const ids=['first-save','second-save','beta'];
-  for(const [suffix,shape] of [['missing-ticket','missing'],['label-exchange','exchange'],['duplicate-label','duplicate']]){
+  for(const [suffix,shape,consumeFirst] of [['missing-ticket','missing',true],['missing-ticket','missing'],['label-exchange','exchange'],['duplicate-label','duplicate']]){
     const calibrationId='http-paired-'+suffix;
     const {scenario,definitionDigest}=describeTrial(suite(),'http-paired',ids,calibrationId);
     const world=scenario.worlds.baseline,signal=AbortSignal.timeout(15000);
@@ -232,7 +232,17 @@ test('same principal, separate declared slots distinguish copied labels after bo
         limits:resolveLimits({lateObservationMs:0}),schedule:{strategy:'seeded',seed:3}},signal);
       assert.equal(t.settled,3);
       assert.deepEqual(t.ingress.get(ids[0]),t.ingress.get(ids[1]));
-      assert.equal(await a.compareNegativeCopies(t),shape);
+      assert.equal(takeMissingCopies(t,'another-attempt'),undefined);
+      if(consumeFirst){
+        const pair=takeMissingCopies(t,a.grant.attempt);
+        const retained=new Set(t.events.map(e=>e.effect.receiverSequence));
+        const omitted=[1,2,3,4,5,6].filter(sequence=>!retained.has(sequence));
+        assert.deepEqual(pair,omitted.map((sequence,i)=>({sequence,stage:i===0?'attempted':'committed',reason:'missing-association'})));
+        assert.equal(pair.length,2);
+        assert.ok(t.findings.some(f=>f.code==='UNATTRIBUTED_EFFECT'));
+        assert.equal(await a.compareNegativeCopies(t),false);
+      }else assert.equal(await a.compareNegativeCopies(t),shape);
+      assert.equal(takeMissingCopies(t,a.grant.attempt),undefined);
       assert.equal(await a.compareNegativeCopies({...t}),false);
       assert.equal(t.final.sinkState.store.committedEffectIds.length,3);
       assert.deepEqual(t.final.sinkState.store.records.map(r=>[r.owner.actorId,r.data]),[['alpha','fixed'],['beta','fixed']]);
@@ -312,4 +322,16 @@ test('a changed first-save projection cannot satisfy the second-save control',as
   const scope=report.details.coverage.find(s=>s.scenarioId==='http-paired');
   assert.deepEqual(scope.responseCoverage.map(s=>[s.surfaceId,s.status]),[
     ['response:first-save','complete'],['response:second-save','incomplete']]);
+});
+
+test('absent copies and generic attribution issues cannot supply rejected receipt stages',async()=>{
+  const {collectors}=await import('../dist/observations.js');
+  const scenario=suite().scenarios.find(s=>s.id==='http-paired');
+  const capture={records:[],invalid:false};
+  const bus=collectors(scenario,resolveLimits({}),capture);
+  assert.deepEqual(capture.records,[]);
+  bus.observations.recordUnattributed('unavailable','store');
+  assert.ok(bus.issues.some(issue=>issue.code==='UNATTRIBUTED_EFFECT'));
+  assert.deepEqual(capture,{records:[],invalid:true});
+  bus.close();
 });

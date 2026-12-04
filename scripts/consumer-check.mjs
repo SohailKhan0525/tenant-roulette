@@ -252,7 +252,12 @@ try {
     const ownedReport=JSON.parse(owned.stdout);
     assert.equal(ownedReport.verdict,'inconclusive');
     assert.equal(ownedReport.details.identity.sourceCoverage,'declared-files-and-lockfile');
-    assert.ok(ownedReport.details.coverage.every(c=>c.authorityCoverage.every(s=>s.status==='incomplete')));
+    for(const scope of ownedReport.details.coverage){
+      assert.deepEqual(scope.authorityCoverage,[
+        {surfaceId:'ingress:loopback',status:'incomplete'},
+        {surfaceId:'correlation:loopback',status:scope.scenarioId==='http-paired'?'complete':'incomplete'}
+      ]);
+    }
     assert.deepEqual(ownedReport.details.calibration.map(c=>[c.kind,c.status]),[['healthy','passed'],['missing-ticket','passed'],['foreign-data','passed'],['ticket-swap','passed'],['healthy','passed'],['missing-ticket','passed'],['foreign-data','passed'],['ticket-swap','passed'],['healthy','passed'],['missing-ticket','passed'],['ticket-swap','passed'],['ticket-swap','failed'],['foreign-data','passed'],['foreign-data','passed']]);
     assert.equal(ownedReport.details.trials.filter(t=>t.listenerObservation==='two-own-writes').length,6);
     assert.equal(ownedReport.details.trials.filter(t=>t.listenerObservation==='two-overlapping-own-writes').length,8);

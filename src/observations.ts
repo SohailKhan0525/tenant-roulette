@@ -29,7 +29,15 @@ export function actorFor(scenario: ScenarioSpec, authority: Authority | undefine
     a.principal.tenant === authority.principal.tenant)?.id ?? null;
 }
 
-export function collectors(scenario: ScenarioSpec, limits: RunLimits) {
+// Private to a single canonical worker invocation. Keep at most the two rejected stages.
+export interface MissingCopy {
+  sequence:number;
+  stage:'attempted'|'committed';
+  reason:'missing-association';
+}
+export interface MissingCopyCapture { records:MissingCopy[]; invalid:boolean }
+
+export function collectors(scenario: ScenarioSpec, limits: RunLimits, capture?:MissingCopyCapture) {
   const tickets = new WeakMap<object, OperationSpec>();
   const settled = new Set<string>();
   const ingress = new Map<string, Authority[]>();
@@ -87,6 +95,11 @@ export function collectors(scenario: ScenarioSpec, limits: RunLimits) {
         watermarks.set(e.sinkId, expectSeq);
         const op = ticket && tickets.get(ticket);
         if (!op) {
+          if (capture && !capture.invalid) {
+            if (ticket!==undefined || e.sinkId!=='store' || capture.records.length>=2 ||
+                (e.stage!=='attempted' && e.stage!=='committed')) capture.invalid=true;
+            else capture.records.push({sequence:e.receiverSequence,stage:e.stage,reason:'missing-association'});
+          }
           issue({code:'UNATTRIBUTED_EFFECT',sinkId:e.sinkId,violation:false});
           return;
         }
@@ -100,6 +113,7 @@ export function collectors(scenario: ScenarioSpec, limits: RunLimits) {
       }
     },
     recordUnattributed(_reason, sinkId) {
+      if (capture && !ended) capture.invalid=true;
       if (!ended && !halted) {
         const sink = scenario.sinks.find(item => item.id === sinkId);
         issue({code:'UNATTRIBUTED_EFFECT',...(sink ? {sinkId:sink.id} : {}),violation:false});

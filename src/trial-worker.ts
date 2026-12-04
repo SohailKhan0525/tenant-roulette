@@ -1,5 +1,6 @@
 // Internal worker entry point for one explicitly selected, trusted defensive test fixture.
 import {ownedEntry,verifyOwnedSource} from './owned-source.js';
+import type {MissingCopyCapture} from './observations.js';
 import {workerFixture} from './owned-loopback.js';
 import {createWriteStream} from 'node:fs';
 import {Socket} from 'node:net';
@@ -93,6 +94,8 @@ async function run():Promise<Record<string,unknown>>{
          new Set(g.ports).size!==g.ports.length || !g.ports.every(p=>Number.isInteger(p)&&p>0&&p<=65535))return {kind:'mismatch'};
       selected={...selected,createFixture:workerFixture(g,selected.sinks[0]!.adapter,request.calibrationId===selected.id+'-missing-ticket',selected.id==='http-paired',request.calibrationId)};
     }
+    const capture:MissingCopyCapture|undefined=input.ownedWrite && selected.id==='http-paired' &&
+      request.calibrationId==='http-paired-missing-ticket'?{records:[],invalid:false}:undefined;
     const result=await runTrial(selected,manifest.scenario.worlds[request.world],limits,abort.signal,
       request.schedule,request.expectedAdapter,request.expectedDigests,
       (stage,trial)=>checkpoint({kind:'checkpoint',stage,trial:portable(trial),
@@ -103,8 +106,12 @@ async function run():Promise<Record<string,unknown>>{
       input.observeDrain===true?{
         open:()=>checkpoint({kind:'window',definitionDigest:manifest.definitionDigest}),
         confirm:()=>{confirmedWindow=seq;},
-      }:undefined);
+      }:undefined,capture);
     const response={kind:'trial',trial:portable(result),...(confirmedWindow===undefined?{}:{confirmedWindow})};
+    if(capture && !capture.invalid && capture.records.length===2){
+      const enriched={...response,missingCopies:capture.records};
+      if(Buffer.byteLength(encode(enriched))<=trialOutputCap(limits)+256)return enriched;
+    }
     return Buffer.byteLength(encode(response))>trialOutputCap(limits)+256?{kind:'limit'}:response;
   } catch {
     return {kind:abort.signal.aborted?'cancelled':'mismatch'};

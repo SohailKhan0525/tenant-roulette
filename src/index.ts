@@ -2,7 +2,7 @@ import {consumeNotesMarker} from './inspected-notes-runner.js';
 import {createDeadline} from './deadline.js';
 import {randomUUID} from 'node:crypto';
 import {equalJson,projectJson} from './json.js';
-import {consumeCopyControlCheck,isOwnedWritesRunner,takeListenerObservation} from './owned-loopback.js';
+import {consumeCopyControlCheck,takePairedFact,isOwnedWritesRunner,takeListenerObservation} from './owned-loopback.js';
 import {identifySources} from './identity.js';
 import {resolveLimits} from './limits.js';
 import {defineIsolationSuite} from './validation.js';
@@ -211,6 +211,7 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
     let scenarioComplete=0;
     const responseControls=new Set<string>();
     const effectControls=new Set<CalibrationKind>();
+    const pairedFacts=new Map<string,ReturnType<typeof takePairedFact>>();
     const copyControlChecks=new Set<string>();
     const markerGrades=new Map<string,boolean>();
     let seal=true, reset=true;
@@ -251,8 +252,11 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
       const observation=trialRunner && isOwnedWritesRunner(trialRunner)?takeListenerObservation(result):undefined;
       if(role==='control' && calibrationId && trialRunner && isOwnedWritesRunner(trialRunner) &&
         consumeCopyControlCheck(result,calibrationId))copyControlChecks.add(calibrationId);
+      const pairedFact=role==='control' && trialRunner && isOwnedWritesRunner(trialRunner)?takePairedFact(result):undefined;
       const marker=role==='control' && calibrationId ? consumeNotesMarker(result,s.id,calibrationId):undefined;
       if(trialRunner) result=adjudicateCompletedTrial(result,selected,world,limits,adapter,witness?.adapterDigests);
+      if(pairedFact && calibrationId && result.status===(pairedFact==='healthy'?'no-violation-observed':'inconclusive'))
+        pairedFacts.set(calibrationId,pairedFact);
       if(marker!==undefined && calibrationId)markerGrades.set(calibrationId,marker && result.status==='inconclusive' &&
         result.findings.length===1 && result.findings[0]?.code==='OBSERVER_GAP' && result.findings[0]?.sinkId==='notes');
       const id=`trial-${trials.length+1}`;
@@ -371,10 +375,22 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
         status:passed?'passed':a?'failed':'not-run',trialIds:trials.slice(first).map(t=>t.id)});
       pending?.controls.delete(control.id);
     }
+    const pairRequirements=[
+      ['healthy','healthy','healthy','passed'],['missing-ticket','missing','missing-ticket','passed'],
+      ['label-exchange','exchange','ticket-swap','passed'],['duplicate-label','duplicate','ticket-swap','failed']
+    ] as const;
+    const pairedAdapter=adapter;
+    const pairedComplete=s.id==='http-paired' && pairedAdapter?.id==="loopback" && pairRequirements.every(([suffix,fact,kind,status])=>{
+      const id=s.id+'-'+suffix;
+      const rows=calibration.filter(c=>c.scenarioId===s.id && c.caseId===id);
+      const row=rows[0];
+      return pairedFacts.get(id)===fact && rows.length===1 && row?.status===status && row.kind===kind &&
+        row.trialIds.length===1 && equalJson(row.surfaceIds,['correlation:loopback']) &&
+        row.adapterDigests[pairedAdapter.id]===pairedAdapter.sourceDigest;
+    });
     // A receiver authority finding cannot establish an ingress calibration.
     const authorityCoverage=adapter?[{surfaceId:`ingress:${adapter.id}`,status:'incomplete' as const},
-      // Rejected receipts retain a diagnosis but not their independently observed binding.
-      {surfaceId:`correlation:${adapter.id}`,status:'incomplete' as const}]:[];
+      {surfaceId:`correlation:${adapter.id}`,status:pairedComplete?'complete' as const:'incomplete' as const}]:[];
     const responseCoverage=s.responseProjections.map(p=>({surfaceId:'response:'+p.operationId,
       status:responseControls.has('response:'+p.operationId)?'complete' as const:'incomplete' as const}));
     const requiredEffectControls:CalibrationKind[]=['healthy','unauthorized-effect','sink-bypass','late-effect'];

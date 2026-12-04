@@ -211,6 +211,24 @@ interface WindowBinding {
 }
 type DrainReader=(binding:Readonly<WindowBinding>,signal:AbortSignal)=>Promise<{attempt:string;digest:string}>;
 const confirmedReads=new WeakMap<Trial,Readonly<WindowBinding & {digest:string}>>();
+type MissingCopy=import('./observations.js').MissingCopy;
+function missingPair(value:unknown):MissingCopy[]|undefined {
+  if(!Array.isArray(value)||value.length!==2)return;
+  for(const [i,item] of value.entries()){
+    if(!item || typeof item!=='object' || Object.keys(item).length!==3 ||
+        item.reason!=='missing-association' || item.stage!==(i===0?'attempted':'committed') ||
+        !Number.isSafeInteger(item.sequence) || item.sequence<1 || item.sequence>6)return;
+  }
+  if(value[1].sequence!==value[0].sequence+1)return;
+  return value.map(({sequence,stage,reason})=>({sequence,stage,reason}));
+}
+const rejectedCopies=new WeakMap<Trial,MissingCopy[]>();
+export function takeMissingCopies(trial:Trial,attempt:string){
+  if(!isCopyControlFinal(trial,attempt,'http-paired-missing-ticket'))return;
+  const pair=rejectedCopies.get(trial);
+  rejectedCopies.delete(trial);
+  return pair;
+}
 const copyFinals=new WeakMap<Trial,{attempt:string;control:string}>();
 export function isCopyControlFinal(trial:Trial,attempt:string,control:string){
   const final=copyFinals.get(trial);
@@ -436,8 +454,13 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
         try {
           if(copyControl && request.calibrationId && inspection && !invalidFrames && !aborting && !signal.aborted && setup &&
               completed.status==='inconclusive' && completed.dispose==='verified' &&
-              equalJson(completed.initialState,setup.state) && equalJson(completed.adapter,setup.adapter))
+              equalJson(completed.initialState,setup.state) && equalJson(completed.adapter,setup.adapter)){
             copyFinals.set(completed,{attempt,control:request.calibrationId});
+            if(request.scenarioId==='http-paired' && request.calibrationId==='http-paired-missing-ticket'){
+              const pair=missingPair(final.missingCopies);
+              if(pair)rejectedCopies.set(completed,pair);
+            }
+          }
           if(observed && !invalidFrames && !aborting && !signal.aborted && final.confirmedWindow===windowSeq && windowSeq!==undefined && final.seq===windowSeq+1 &&
               checkpoint && equalJson(checkpoint.decisions,completed.decisions) && equalJson(checkpoint.events,completed.events) &&
               equalJson([...checkpoint.responses],[...completed.responses]) && equalJson([...checkpoint.ingress],[...completed.ingress]) &&

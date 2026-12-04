@@ -1,6 +1,6 @@
 import {setTimeout as delay} from 'node:timers/promises';
 import {cloneJson, equalJson, projectJson} from './json.js';
-import {collectors, classify, type Diagnosis, type Event} from './observations.js';
+import {collectors, classify, type MissingCopyCapture, type Diagnosis, type Event} from './observations.js';
 import {independentState, reconcile} from './readback.js';
 import {runSchedule, type ScheduleOptions} from './scheduler.js';
 import {equalInitialState, validateStateSnapshot} from './validation.js';
@@ -59,10 +59,10 @@ export async function runTrial(scenario:ScenarioSpec, world:World, limits:RunLim
     retainEvidence?:(stage:TrialCheckpoint,trial:Trial&{adapter?:AdapterIdentity})=>Promise<void>,
     retainSetup?:(state:StateSnapshot,adapter:AdapterIdentity)=>Promise<void>,
     retainOperation?:(id:string,trial:Trial & {adapter?:AdapterIdentity})=>Promise<void>,
-    observationWindow?:{open:()=>Promise<void>;confirm:()=>void}):Promise<Trial & {adapter?:AdapterIdentity}> {
+    observationWindow?:{open:()=>Promise<void>;confirm:()=>void}, missingCopies?:MissingCopyCapture):Promise<Trial & {adapter?:AdapterIdentity}> {
   const startedAt=Date.now();
   const timeLeft=()=>limits.trialTimeoutMs-(Date.now()-startedAt);
-  const bus=collectors(scenario,limits);
+  const bus=collectors(scenario,limits,missingCopies);
   const responses=new Map<string,Outcome>();
   const result:Trial & {adapter?:AdapterIdentity}={status:'inconclusive',initial:'not-run',
     drain:'not-run',dispose:'not-run',findings:[],decisions:[],started:0,settled:0,

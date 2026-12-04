@@ -6,7 +6,7 @@ import {ownedEntry} from './owned-source.js';
 import type {Trial} from './trial.js';
 import type {TrialRunner} from './trial-executor.js';
 import type {IsolationSuite,ListenerObservation} from './types.js';
-import {confirmedDrainRead,emptyTrial,isCopyControlFinal,makeIsolatedTrialRunner} from './isolated-trial.js';
+import {confirmedDrainRead,takeMissingCopies,emptyTrial,isCopyControlFinal,makeIsolatedTrialRunner} from './isolated-trial.js';
 import type {ClientRequest} from 'node:http';
 import {createControlledMemoryFixtureState} from './function-fixture.js';
 import {equalJson} from './json.js';
@@ -22,6 +22,13 @@ export function takeListenerObservation(trial:Trial){
 }
 
 // A terminal negative comparison is separate from a confirmed healthy window.
+type PairFact='healthy'|'missing'|'exchange'|'duplicate';
+const pairedFacts=new WeakMap<Trial,PairFact>();
+export function takePairedFact(trial:Trial){
+  const fact=pairedFacts.get(trial);
+  pairedFacts.delete(trial);
+  return fact;
+}
 const negativeCopies=new WeakMap<Trial,string>();
 export function consumeCopyControlCheck(trial:Trial,caseId:string){
   const matched=negativeCopies.get(trial)===caseId;
@@ -203,6 +210,12 @@ export async function allocateWrites(s:ScenarioSpec,world:World,signal:AbortSign
           balancedLabels(bySlot,sentCopies,ids)?'exchange':
           balancedLabels(bySlot,sentCopies,ids,true)?'duplicate':undefined;
         if(shape===undefined)return false;
+        if(paired && shape==='missing'){
+          const received=takeMissingCopies(trial,attempt);
+          if(!received || !equalJson(received,bySlot[0]!.map(e=>({
+            sequence:e.receiverSequence,stage:e.stage,reason:'missing-association'
+          }))))return false;
+        }
         const rejected=shape==='exchange'?[0,1]:shape==='duplicate'?[1]:[0];
         const retained=slots.flatMap((slot,i)=>rejected.includes(i)?[]:
           bySlot[i]!.map(effect=>({id:slot.id,effect}))).sort((a,b)=>a.effect.receiverSequence-b.effect.receiverSequence);
@@ -244,6 +257,9 @@ export async function allocateWrites(s:ScenarioSpec,world:World,signal:AbortSign
               events.length===2 && bySlot[i]?.length===2 && events.every((e,j)=>!e.late&&equalJson(e.effect,bySlot[i]![j]));
           });
         if(matched){
+          if(paired && controlId==='http-paired-healthy' && requireOverlap && overlapped &&
+              trial.initial==='verified' && trial.dispose==='verified' && trial.drain==='verified' &&
+              trial.started===count && trial.settled===count && !trial.findings.length)pairedFacts.set(trial,'healthy');
           if(!paired)confirmedWrites.set(trial,overlapped?'two-overlapping-own-writes':'two-own-writes');
           return trial;
         }
@@ -278,6 +294,7 @@ export function ownedWritesRunner(checked:IsolationSuite,seed:number,sourceDiges
         // child's terminal result while its supervisor allocation is still open.
         try{
           const shape=await allocation.compareNegativeCopies(trial);
+          if(scenario.id==='http-paired' && shape)pairedFacts.set(trial,shape);
           if(shape===(exchange?'exchange':'missing'))negativeCopies.set(trial,request.calibrationId);
         }catch{ /* Missing optional comparison leaves the control unconfirmed. */ }
         return trial;
