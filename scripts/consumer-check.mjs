@@ -254,6 +254,8 @@ try {
     assert.equal(ownedReport.details.identity.sourceCoverage,'declared-files-and-lockfile');
     assert.ok(ownedReport.details.coverage.every(c=>c.authorityCoverage.every(s=>s.status==='incomplete')));
     assert.deepEqual(ownedReport.details.calibration.map(c=>[c.kind,c.status]),[['healthy','passed'],['healthy','passed']]);
+    assert.equal(ownedReport.details.trials.filter(t=>t.listenerObservation==='two-own-writes').length,6);
+    assert.equal(ownedReport.details.trials.filter(t=>t.listenerObservation==='two-overlapping-own-writes').length,2);
     assert.equal(ownedReport.summary.trials,8);
     assert.equal(ownedReport.summary.observedOperations,16);
     assert.equal(ownedReport.summary.observedReceipts,32);
@@ -280,6 +282,7 @@ try {
     const ordinary=checkExample(copy);
     assert.equal(ordinary.status,4);
     const copiedReport=JSON.parse(ordinary.stdout);
+    assert.ok(copiedReport.details.trials.every(t=>!Object.hasOwn(t,'listenerObservation')));
     assert.equal(copiedReport.summary.observedOperations,16);
     assert.ok(copiedReport.details.coverage.every(c=>c.missingEvidence.includes('Declared source identity could not be verified.')));
     writeFileSync(archivedLock,lockBytes);

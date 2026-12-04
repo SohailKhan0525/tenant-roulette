@@ -330,7 +330,9 @@ export interface RunIdentity {
   readonly trust: 'trusted-local-code';
   readonly sourceCoverage: 'declared-files-and-lockfile' | 'unverified';
 }
+export type ListenerObservation = 'two-own-writes' | 'two-overlapping-own-writes';
 export interface TrialRecord {
+  readonly listenerObservation?: ListenerObservation;
   readonly id: string;
   readonly scenarioId: string;
   readonly worldId: string;

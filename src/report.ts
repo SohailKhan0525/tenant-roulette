@@ -58,7 +58,15 @@ export function validateIsolationReport(input:unknown):IsolationReport {
   if(summary.trials!==trials.size||report.verdict==='no-violation-observed'&&
      (report.completed!==true||summary.calibrationPassed!==true||summary.completedSchedules!==summary.plannedSchedules||
       findings.size!==0)) invalid();
-  for(const t of trials.values()){refs(t.findingIds,findings);refs(t.evidenceIds,evidence);}
+  for(const t of trials.values()){
+    refs(t.findingIds,findings);refs(t.evidenceIds,evidence);
+    if(Object.hasOwn(t,'listenerObservation') && (report.suiteId!=='controller-loopback' ||
+       identity.executor!=='subprocess'||identity.sourceCoverage!=='declared-files-and-lockfile'||
+       (t.scenarioId!=='http-first' && t.scenarioId!=='http-second')||t.verdict!=='no-violation-observed'||
+       t.initialStateStatus!=='verified'||t.drainStatus!=='verified'||t.disposeStatus!=='verified'||
+       t.operationsStarted!==2||t.operationsSettled!==2||t.receiptsObserved!==4||
+       t.listenerObservation!==(t.role==='control'?'two-overlapping-own-writes':'two-own-writes')))invalid();
+  }
   for(const e of evidence.values()) if(!trials.has(id(e.trialId))) invalid();
   for(const f of findings.values()) refs(f.evidenceIds,evidence);
   for(const c of rows(detail.calibration,128)) refs(c.trialIds,trials);

@@ -921,3 +921,27 @@ fixed canonical package and fixture inputs and their actual build lock.
 `--write` is an explicit maintainer refresh; there is no install-time or
 runtime regeneration. Refresh pins for the exact approved release inputs
 before testing a new version. This build remains a development build.
+
+Private CI [#34](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47372768037)
+passed all nine jobs at source `33ad85a64a95feba9029a8d6b0cafecb5402e161`.
+That includes all six formerly failing macOS and Windows jobs. Each verified
+the same archive SHA-256
+`0c20a56ccd74662a919abeeb5b628c5b594312c50f3f8a93354b57196dcc8f14`.
+
+## Development check: bounded listener evidence in the installed report
+
+The optional `listenerObservation` field is emitted only for the canonical
+subprocess example after the parent compares the exact trial with its
+independent observation and verifies setup, drain and disposal. It carries
+one of two fixed strings: two owned writes, or the same two writes with
+overlapping requests. No raw request attributes, credential material,
+local addresses or port numbers are included. No field is emitted for
+unavailable or expired observation or for copies of the suite. The older
+closed report schema cannot validate this new field; use the matching
+schema for the development build. Schema validation alone does not
+authenticate any external report.
+
+The new field is not a complete ingress or correlation grade. In the
+installed one-schedule example, all six subject trials observed two owned
+writes and the two healthy controls observed overlapping owned writes.
+Coverage remained incomplete and the overall verdict stayed inconclusive.

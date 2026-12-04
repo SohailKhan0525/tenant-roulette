@@ -2,6 +2,7 @@ import {consumeNotesMarker} from './inspected-notes-runner.js';
 import {createDeadline} from './deadline.js';
 import {randomUUID} from 'node:crypto';
 import {equalJson,projectJson} from './json.js';
+import {isOwnedWritesRunner,takeListenerObservation} from './owned-loopback.js';
 import {identifySources} from './identity.js';
 import {resolveLimits} from './limits.js';
 import {defineIsolationSuite} from './validation.js';
@@ -217,7 +218,8 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
     let tapeAllowance=0;
     const proofBytes=linkedProofBudget(s);
     function admitUnit(count:number, subject:boolean):boolean {
-      const perTrial=1024+(subject?48*proofBytes:0);
+      const listenerBytes=trialRunner && isOwnedWritesRunner(trialRunner)?reportBytes({listenerObservation:'two-overlapping-own-writes'}):0;
+      const perTrial=1024+listenerBytes+(subject?48*proofBytes:0);
       // Includes one relational finding with links, or the distinct control codes,
       // adapter digest and trial references. Pending minimum scope is already charged.
       const mandatory=count*perTrial+proofBytes+2048;
@@ -245,6 +247,7 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
             ...(adapter?{expectedAdapter:adapter}:{}),
             ...(witness?{expectedDigests:witness.adapterDigests}:{})},signal)
         : await runTrial(selected,world,limits,signal,opts,adapter,witness?.adapterDigests);
+      const observation=trialRunner && isOwnedWritesRunner(trialRunner)?takeListenerObservation(result):undefined;
       const marker=role==='control' && calibrationId ? consumeNotesMarker(result,s.id,calibrationId):undefined;
       if(trialRunner) result=adjudicateCompletedTrial(result,selected,world,limits,adapter,witness?.adapterDigests);
       if(marker!==undefined && calibrationId)markerGrades.set(calibrationId,marker && result.status==='inconclusive' &&
@@ -287,6 +290,9 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
       trials.push({id,scenarioId:s.id,worldId:world.id,role,scheduleId:`schedule-${index}`,
         verdict:result.status,initialStateStatus:result.initial,drainStatus:result.drain,
         disposeStatus:result.dispose,operationsStarted:result.started,operationsSettled:result.settled,
+        ...(observation && result.status==='no-violation-observed' && result.dispose==='verified' &&
+          result.drain==='verified' && result.initial==='verified' && result.settled===2 && result.events.length===4
+          ?{listenerObservation:observation}:{}),
         receiptsObserved:result.events.length,decisionTape:retainTape?result.decisions:[],
         startedAt:new Date(at).toISOString(),durationMs:Date.now()-at,findingIds:ids,evidenceIds:proofs});
       return result;

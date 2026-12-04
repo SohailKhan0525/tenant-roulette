@@ -9,7 +9,8 @@ import {describeSetup,describeTrial} from '../dist/trial-executor.js';
 import {resolveLimits} from '../dist/limits.js';
 import {ownedEntry,verifyOwnedSource} from '../dist/owned-source.js';
 import suite from '../examples/controller-loopback.mjs';
-import {allocateWrites} from '../dist/owned-loopback.js';
+import {validateIsolationReport} from '../dist/report.js';
+import {allocateWrites,takeListenerObservation} from '../dist/owned-loopback.js';
 
 test('CLI runs sequential subjects and both healthy listener rendezvous',()=>{
   const run=spawnSync(process.execPath,['dist/cli.js','check','examples/controller-loopback.mjs',
@@ -21,10 +22,17 @@ test('CLI runs sequential subjects and both healthy listener rendezvous',()=>{
   assert.equal(r.summary.observedOperations,16);
   assert.equal(r.summary.observedReceipts,32);
   for(const t of r.details.trials){
+    assert.equal(t.listenerObservation,t.role==='control'?'two-overlapping-own-writes':'two-own-writes');
     assert.equal(t.verdict,'no-violation-observed');
     assert.equal(t.disposeStatus,'verified');
     assert.equal(t.drainStatus,'verified');
   }
+  validateIsolationReport(r);
+  const sample=r.details.trials[0];
+  sample.listenerObservation='two-overlapping-own-writes';
+  assert.throws(()=>validateIsolationReport(r));
+  delete sample.listenerObservation;
+  validateIsolationReport(r);
   assert.ok(Buffer.byteLength(run.stdout)<32768);
   assert.doesNotMatch(run.stdout,/Synthetic [AB]|x-owned-attempt|127\.0\.0\.1|\/own-record/);
 });
@@ -73,6 +81,8 @@ test('unavailable or expired listener read retains the validated final and all f
       assert.ok(entered);
       assert.equal(confirmedDrainRead(t),undefined);
       const retained=a.qualify(t);
+      assert.equal(takeListenerObservation(t),undefined);
+      assert.equal(takeListenerObservation(retained),undefined);
       assert.equal(retained.status,'inconclusive');
       assert.ok(retained.findings.some(f=>f.code==='OBSERVER_GAP'));
       for(const key of ['final','events','responses','settled','seals','drain','dispose'])assert.equal(retained[key],t[key]);
@@ -104,6 +114,9 @@ test('confirmed healthy windows reconcile both operation slots in either dispatc
       assert.equal(t.decisions[0].release.operationId,first);
       assert.equal(confirmedDrainRead(t)?.attempt,a.grant.attempt);
       assert.equal(a.qualify(t).status,'no-violation-observed');
+      assert.equal(takeListenerObservation({...t}),undefined);
+      assert.equal(takeListenerObservation(t),'two-overlapping-own-writes');
+      assert.equal(takeListenerObservation(t),undefined);
       assert.deepEqual(t.events.map(e=>e.effect.receiverSequence),[1,2,3,4]);
       for(const id of ids){
         const events=t.events.filter(e=>e.op.id===id);

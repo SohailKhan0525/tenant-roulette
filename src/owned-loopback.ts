@@ -3,14 +3,23 @@ import {createServer,type Server,type ServerResponse} from 'node:http';
 import {createHash,randomUUID} from 'node:crypto';
 import {EventEmitter,once} from 'node:events';
 import {ownedEntry} from './owned-source.js';
+import type {Trial} from './trial.js';
 import type {TrialRunner} from './trial-executor.js';
-import type {IsolationSuite} from './types.js';
+import type {IsolationSuite,ListenerObservation} from './types.js';
 import {confirmedDrainRead,emptyTrial,makeIsolatedTrialRunner} from './isolated-trial.js';
 import type {ClientRequest} from 'node:http';
 import {createControlledMemoryFixtureState} from './function-fixture.js';
 import {equalJson} from './json.js';
 import {prepare,sendLoopbackRequest} from './loopback-request.js';
 import type {AdapterIdentity,Authority,DrainReceipt,EffectReceipt,FixtureFactory,Outcome,ScenarioSpec,StateSnapshot,World} from './types.js';
+
+// Supervisor-only association. No worker frame or serialized report can populate this map.
+const confirmedWrites=new WeakMap<Trial,ListenerObservation>();
+export function takeListenerObservation(trial:Trial){
+  const observation=confirmedWrites.get(trial);
+  confirmedWrites.delete(trial);
+  return observation;
+}
 
 const actors=['alpha','beta'] as const;
 const credentials=['Synthetic A','Synthetic B'] as const;
@@ -141,7 +150,8 @@ export async function allocateWrites(s:ScenarioSpec,world:World,signal:AbortSign
         witnessed=snapshot;
         return {attempt,digest};
       },
-      qualify(trial:import('./trial.js').Trial & {adapter?:AdapterIdentity}):typeof trial{
+      qualify(trial:Trial & {adapter?:AdapterIdentity}):typeof trial{
+        confirmedWrites.delete(trial);
         if(trial.status!=='no-violation-observed')return trial;
         const drain=witnessed;
         const confirmation=confirmedDrainRead(trial);
@@ -155,7 +165,11 @@ export async function allocateWrites(s:ScenarioSpec,world:World,signal:AbortSign
               equalJson(ingress[0],authorities[i]) &&
               events.length===2 && bySlot[i]?.length===2 && events.every((e,j)=>!e.late&&equalJson(e.effect,bySlot[i]![j]));
           });
-        return matched?trial:{...trial,status:'inconclusive',findings:[...trial.findings,{code:'OBSERVER_GAP',violation:false}]};
+        if(matched){
+          confirmedWrites.set(trial,overlapped?'two-overlapping-own-writes':'two-own-writes');
+          return trial;
+        }
+        return {...trial,status:'inconclusive',findings:[...trial.findings,{code:'OBSERVER_GAP',violation:false}]};
       }};
   }catch(error){await close();throw error;}
 }

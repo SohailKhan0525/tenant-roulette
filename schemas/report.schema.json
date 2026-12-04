@@ -1751,6 +1751,9 @@
           "minimum": 0,
           "maximum": 32
         },
+        "listenerObservation": {
+          "enum": ["two-own-writes", "two-overlapping-own-writes"]
+        },
         "receiptsObserved": {
           "type": "integer",
           "minimum": 0,
