@@ -22,6 +22,9 @@ export default function controllerLoopback(){
   return {...suite,id:'controller-loopback',scenarios:[...scenarios,paired],
     calibrations:scenarios.flatMap(s=>[
       ...suite.calibrations.filter(c=>c.scenarioId===s.id && ['healthy','missing-ticket','foreign-data'].includes(c.kind)),
+      ...(s.id==='http-first'?[{id:'http-first-store-action',scenarioId:s.id,kind:'unauthorized-effect',
+        surfaceIds:['effect:store'],acceptableVerdicts:['violation'],requiredFindingCodes:['FORBIDDEN_EFFECT'],
+        createFixture(){throw Error('Owned supervisor allocation required');}}]:[]),
       {id:s.id+'-label-exchange',scenarioId:s.id,kind:'ticket-swap',surfaceIds:['correlation:loopback'],
         acceptableVerdicts:['inconclusive'],requiredFindingCodes:['RECEIVER_BINDING_MISMATCH'],
         createFixture(ctx){return s.createFixture({...ctx,observations:{...ctx.observations,

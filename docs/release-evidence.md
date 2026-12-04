@@ -1116,3 +1116,17 @@ comparator is separately observed and cannot earn balanced-exchange credit.
 Only the paired fixture's receipt association surface can earn this grade.
 Its overall result stays inconclusive. This check does not establish ingress
 authority, store-effect coverage, or general coverage for other fixtures.
+
+## Development check: one copied store-action diagnostic
+
+The package-owned two-write fixture changes a predeclared action label
+only on a copied receipt, after an ordinary authorized own-row write.
+The supervisor matches that copy to its untouched receiving operation
+and original attempted receipt. An unrelated finding, an absent copy,
+or a copy attributed to the other operation earns no credit. Matched
+healthy replay preserves both responses, original receiver receipts,
+final rows and seals. No actual unauthorized action is attempted.
+
+This verifies one observer diagnostic under the stated fixture
+conditions. Store-effect coverage remains incomplete, and the aggregate
+result remains inconclusive.

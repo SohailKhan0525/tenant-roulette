@@ -362,7 +362,8 @@ async function executeWithDeadline(suite:IsolationSuite,options:RunOptions,limit
       }
       const declaredResponses=control.kind==='foreign-data'
         ?control.surfaceIds.filter(surface=>surface.startsWith('response:')):[];
-      const needsListenerCheck=(control.kind==='missing-ticket' || control.kind==='ticket-swap') && trialRunner && isOwnedWritesRunner(trialRunner);
+      const needsListenerCheck=(suite.id==='controller-loopback' && s.id==='http-first' && control.id==='http-first-store-action') ||
+        ((control.kind==='missing-ticket' || control.kind==='ticket-swap') && trialRunner && isOwnedWritesRunner(trialRunner));
       const passed=!!((!needsListenerCheck || copyControlChecks.has(control.id)) && declaredResponses.every(surface=>observedResponses.includes(surface))&&
         markerGrades.get(control.id)!==false&&a?.adapter&&adapter&&equalJson(adapter,a.adapter)&&result&&
         control.acceptableVerdicts.includes(result)&&control.requiredFindingCodes.every(x=>codes.includes(x)));

@@ -18,13 +18,19 @@ test('CLI runs sequential subjects and both healthy listener rendezvous',()=>{
   assert.equal(run.status,4);
   const r=JSON.parse(run.stdout);
   assert.equal(r.verdict,'inconclusive');
-  assert.equal(r.summary.trials,31);
-  assert.equal(r.summary.observedOperations,75);
+  assert.equal(r.summary.trials,32);
+  assert.equal(r.summary.observedOperations,77);
   assert.equal(r.summary.incompleteTrials,7);
   const gaps=r.details.calibration.filter(c=>c.kind==='missing-ticket'||c.kind==='ticket-swap');
   assert.equal(gaps.length,7);
   assert.ok(gaps.every(c=>c.status===(c.caseId==='http-paired-duplicate-label'?'failed':'passed') && c.actualVerdict==='inconclusive' && c.actualCodes.includes(c.kind==='missing-ticket'?'UNATTRIBUTED_EFFECT':'RECEIVER_BINDING_MISMATCH')));
   for(const t of r.details.trials){
+    if(r.details.calibration.find(c=>c.caseId==='http-first-store-action').trialIds.includes(t.id)){
+      assert.equal(t.verdict,'violation');
+      assert.equal(t.receiptsObserved,4);
+      assert.equal(t.listenerObservation,undefined);
+      continue;
+    }
     if(gaps.some(c=>c.trialIds.includes(t.id))){
       assert.equal(t.listenerObservation,undefined);
       assert.equal(t.operationsSettled,t.scenarioId==='http-paired'?3:2);
@@ -334,4 +340,52 @@ test('absent copies and generic attribution issues cannot supply rejected receip
   assert.ok(bus.issues.some(issue=>issue.code==='UNATTRIBUTED_EFFECT'));
   assert.deepEqual(capture,{records:[],invalid:true});
   bus.close();
+});
+
+test('copied store action requires the confirmed attempt, original slot and full receipt pair',async()=>{
+  const entry=await verifyEntry(ownedEntry),identity=await verifyOwnedSource();
+  const ids=['alpha','beta'],calibrationId='http-first-store-action';
+  const {scenario,definitionDigest}=describeTrial(suite(),'http-first',ids,calibrationId);
+  const world=scenario.worlds.baseline,signal=AbortSignal.timeout(15000);
+  const a=await allocateWrites(scenario,world,signal,true);
+  try{
+    const runner=makeIsolatedTrialRunner(entry.path,3,identity.digest,a.inspect,
+      {id:a.grant.attempt,entryDigest:entry.entryDigest,ownedWrite:a.grant});
+    const t=await runner({scenarioId:scenario.id,operationIds:ids,calibrationId,world:'baseline',definitionDigest,
+      expectedSetup:describeSetup(scenario,world),expectedAdapter:scenario.sinks[0].adapter,
+      limits:resolveLimits({lateObservationMs:0}),schedule:{strategy:'seeded',seed:3}},signal);
+    assert.equal(await a.compareStoreAction(t),true);
+    assert.equal(await a.compareStoreAction({...t}),false);
+    const events=t.events,findings=t.findings;
+    const changed=events.find(e=>e.effect.action==='calibrationLabel');
+    assert.equal(changed.op.id,'alpha');
+    assert.equal(changed.effect.stage,'attempted');
+    assert.ok(events.filter(e=>e!==changed).every(e=>e.effect.action==='write'));
+    t.events=events.filter(e=>e!==changed);
+    assert.equal(await a.compareStoreAction(t),false);
+    t.events=events.map(e=>e===changed?{...e,op:scenario.operations[1]}:e);
+    assert.equal(await a.compareStoreAction(t),false);
+    t.events=events;
+    t.findings=[{code:'FORBIDDEN_EFFECT',violation:true}];
+    assert.equal(await a.compareStoreAction(t),false);
+    t.findings=findings;
+    const healthyId='http-first-healthy';
+    const healthy=await allocateWrites(scenario,world,signal,true);
+    try{
+      const run=makeIsolatedTrialRunner(entry.path,3,identity.digest,healthy.inspect,
+        {id:healthy.grant.attempt,entryDigest:entry.entryDigest,ownedWrite:healthy.grant});
+      const reference=await run({scenarioId:scenario.id,operationIds:ids,calibrationId:healthyId,world:'baseline',
+        definitionDigest:describeTrial(suite(),scenario.id,ids,healthyId).definitionDigest,
+        expectedSetup:describeSetup(scenario,world),expectedAdapter:scenario.sinks[0].adapter,
+        limits:resolveLimits({lateObservationMs:0}),schedule:{replay:t.decisions}},signal);
+      assert.equal(healthy.qualify(reference).status,'no-violation-observed');
+      assert.deepEqual(t.decisions,reference.decisions);
+      assert.deepEqual(t.responses,reference.responses);
+      assert.deepEqual(t.final.sinkState.store.records,reference.final.sinkState.store.records);
+      assert.deepEqual(t.seals,reference.seals);
+      for(const id of ids)assert.deepEqual(reference.events.filter(e=>e.op.id===id).map(e=>
+        [e.effect.stage,e.effect.action,e.effect.receiverBinding]),[['attempted','write',id],['committed','write',id]]);
+    }finally{await healthy.close();}
+    assert.equal(await a.compareStoreAction(t),true);
+  }finally{await a.close();}
 });

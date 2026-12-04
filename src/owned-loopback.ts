@@ -77,7 +77,11 @@ export function workerFixture(grant:ListenerGrant,adapter:AdapterIdentity,omitCo
         if(first===3 && delivered===0)await once(delivery,'first',{signal:op.signal});
         if(first!==delivered+1||effects[1]!.receiverSequence!==first+1)throw Error('Unexpected receipt sequence');
         op.recordIngress(authority);
-        for(const effect of effects)ctx.observations.recordEffect(omitCopiedTicket && i===0?undefined:op.ticket,effect);
+        for(const effect of effects){
+          const diagnostic=controlId==='http-first-store-action' && i===0 && effect.stage==='attempted';
+          ctx.observations.recordEffect(omitCopiedTicket && i===0?undefined:op.ticket,
+            diagnostic?{...effect,action:'calibrationLabel'}:effect);
+        }
         delivered+=2;
         last=drain;
         if(delivered===2)delivery.emit('first');
@@ -199,6 +203,32 @@ export async function allocateWrites(s:ScenarioSpec,world:World,signal:AbortSign
         witnessed=snapshot;
         return {attempt,digest};
       },
+      async compareStoreAction(trial:Trial){
+        if(s.id!=='http-first' || !isCopyControlFinal(trial,attempt,'http-first-store-action') ||
+            !requireOverlap || !overlapped || lifetime.aborted || invalid || seen.size!==2 ||
+            trial.status!=='violation' || trial.initial!=='verified' || trial.drain!=='verified' ||
+            trial.dispose!=='verified' || trial.started!==2 || trial.settled!==2 ||
+            !equalJson(trial.initialState,initial) || effects.length!==4 || trial.events.length!==4)return false;
+        const original=bySlot[0]?.[0];
+        if(!original)return false;
+        const copy={...original,action:'calibrationLabel'};
+        const linked=trial.findings.filter(f=>f.violation);
+        if(linked.length!==1 || linked[0]?.code!=='FORBIDDEN_EFFECT' || linked[0].operationId!==slots[0]!.id ||
+            linked[0].sinkId!=='store' || !equalJson(linked[0].effect,copy))return false;
+        const snapshot=await store.state.drain(lifetime);
+        return !lifetime.aborted && equalJson(trial.final,snapshot.finalState) && equalJson(trial.seals,snapshot.seals) &&
+          slots.every(({id,actor},i)=>{
+            const row=snapshot.finalState.sinkState.store?.records.find(r=>r.key===keys[actor]);
+            const pair=bySlot[i];
+            return row?.owner.kind==='actor' && row.owner.actorId===actor && row.data==='fixed' &&
+              equalJson(trial.responses.get(id),{kind:'allowed',code:'200',data:'fixed'}) &&
+              equalJson(trial.ingress.get(id),[authorities[i]]) && pair?.length===2 && pair.every((e,j)=>{
+                const event=trial.events[e.receiverSequence-1];
+                return e.stage===(j?'committed':'attempted') && e.receiverBinding===id && e.sinkId==='store' &&
+                  e.action==='write' && event?.op.id===id && !event.late && equalJson(event.effect,e===original?copy:e);
+              });
+          });
+      },
       async compareNegativeCopies(trial:Trial){
         const control=s.id+(duplicateLabel?'-duplicate-label':exchangeLabels?'-label-exchange':'-missing-ticket');
         if(!isCopyControlFinal(trial,attempt,control)||lifetime.aborted||invalid||!requireOverlap||!overlapped||seen.size!==count||effects.length!==2*count||
@@ -275,7 +305,7 @@ export function ownedWritesRunner(checked:IsolationSuite,seed:number,sourceDiges
   const runner:TrialRunner=async(request,signal)=>{
     const scenario=checked.scenarios.find(s=>s.id===request.scenarioId);
     if(!scenario || !['http-first','http-second','http-paired'].includes(scenario.id) ||
-       request.operationIds.join(',')!==layout(scenario.id==='http-paired').map(slot=>slot.id).join(',')||(request.calibrationId && responseControls.get(request.calibrationId)?.scenario!==scenario.id && ![scenario.id+'-healthy',scenario.id+'-missing-ticket',scenario.id+'-label-exchange',scenario.id+'-duplicate-label'].includes(request.calibrationId)))
+       request.operationIds.join(',')!==layout(scenario.id==='http-paired').map(slot=>slot.id).join(',')||(request.calibrationId && !(scenario.id==='http-first' && request.calibrationId==='http-first-store-action') && responseControls.get(request.calibrationId)?.scenario!==scenario.id && ![scenario.id+'-healthy',scenario.id+'-missing-ticket',scenario.id+'-label-exchange',scenario.id+'-duplicate-label'].includes(request.calibrationId)))
       return emptyTrial('inconclusive','OBSERVER_GAP');
     const active=AbortSignal.any([signal,AbortSignal.timeout(request.limits.trialTimeoutMs)]);
     const duplicate=request.calibrationId===scenario.id+'-duplicate-label';
@@ -289,6 +319,11 @@ export function ownedWritesRunner(checked:IsolationSuite,seed:number,sourceDiges
         {id:allocation.grant.attempt,entryDigest,ownedWrite:allocation.grant});
       const trial=await child({...request,expectedAdapter:request.expectedAdapter??scenario.sinks[0]!.adapter},active);
       if(active.aborted && !signal.aborted && trial.status==='cancelled')return {...trial,status:'inconclusive'};
+      if(request.calibrationId==='http-first-store-action'){
+        try{if(await allocation.compareStoreAction(trial))negativeCopies.set(trial,request.calibrationId);}
+        catch{/* Optional control comparison cannot discard a validated trial. */}
+        return trial;
+      }
       if(request.calibrationId && (exchange || request.calibrationId===scenario.id+'-missing-ticket')){
         // Recovered prefixes cannot have verified disposal. Compare only this
         // child's terminal result while its supervisor allocation is still open.

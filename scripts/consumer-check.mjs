@@ -258,11 +258,11 @@ try {
         {surfaceId:'correlation:loopback',status:scope.scenarioId==='http-paired'?'complete':'incomplete'}
       ]);
     }
-    assert.deepEqual(ownedReport.details.calibration.map(c=>[c.kind,c.status]),[['healthy','passed'],['missing-ticket','passed'],['foreign-data','passed'],['ticket-swap','passed'],['healthy','passed'],['missing-ticket','passed'],['foreign-data','passed'],['ticket-swap','passed'],['healthy','passed'],['missing-ticket','passed'],['ticket-swap','passed'],['ticket-swap','failed'],['foreign-data','passed'],['foreign-data','passed']]);
+    assert.deepEqual(ownedReport.details.calibration.map(c=>[c.kind,c.status]),[['healthy','passed'],['missing-ticket','passed'],['foreign-data','passed'],['unauthorized-effect','passed'],['ticket-swap','passed'],['healthy','passed'],['missing-ticket','passed'],['foreign-data','passed'],['ticket-swap','passed'],['healthy','passed'],['missing-ticket','passed'],['ticket-swap','passed'],['ticket-swap','failed'],['foreign-data','passed'],['foreign-data','passed']]);
     assert.equal(ownedReport.details.trials.filter(t=>t.listenerObservation==='two-own-writes').length,6);
     assert.equal(ownedReport.details.trials.filter(t=>t.listenerObservation==='two-overlapping-own-writes').length,8);
-    assert.equal(ownedReport.summary.trials,31);
-    assert.equal(ownedReport.summary.observedOperations,75);
+    assert.equal(ownedReport.summary.trials,32);
+    assert.equal(ownedReport.summary.observedOperations,77);
     const protectedSurfaces={
       'http-first':['response:alpha'],'http-second':['response:beta'],
       'http-paired':['response:first-save','response:second-save']
@@ -291,7 +291,7 @@ try {
     });
     assert.ok(affected.every(t=>t.verdict==='inconclusive' && !Object.hasOwn(t,'listenerObservation') &&
       t.operationsSettled===(t.scenarioId==='http-paired'?3:2) && t.disposeStatus==='verified' && t.drainStatus==='failed'));
-    assert.equal(ownedReport.summary.observedReceipts,116+affected.reduce((n,t)=>n+t.receiptsObserved,0));
+    assert.equal(ownedReport.summary.observedReceipts,120+affected.reduce((n,t)=>n+t.receiptsObserved,0));
     assert.equal(ownedReport.summary.incompleteTrials,7);
     assert.ok(ownedReport.details.trials.filter(t=>!affected.includes(t)).every(t=>t.drainStatus==='verified' && t.disposeStatus==='verified'));
     assert.ok(Buffer.byteLength(owned.stdout)<40960);

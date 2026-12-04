@@ -255,7 +255,7 @@ export function makeIsolatedTrialRunner(suiteFile:string,seed:number,sourceDiges
       const encoded=JSON.stringify(payload);
       if(Buffer.byteLength(encoded)>requestCap) return emptyTrial('inconclusive','LIMIT_REACHED');
       return await supervise(encoded,request,signal,payload.attempt,inspection,
-        !!allocation?.ownedWrite && [request.scenarioId+'-missing-ticket',request.scenarioId+'-label-exchange',request.scenarioId+'-duplicate-label'].includes(request.calibrationId??''));
+        !!allocation?.ownedWrite && ['http-first-store-action',request.scenarioId+'-missing-ticket',request.scenarioId+'-label-exchange',request.scenarioId+'-duplicate-label'].includes(request.calibrationId??''));
     } catch {return emptyTrial('error','FIXTURE_ERROR');}
   };
 }
@@ -453,7 +453,7 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
         if(checkpoint?.status==='violation'&&completed.status!=='violation') return done(recover(emptyTrial('error','FIXTURE_ERROR')));
         try {
           if(copyControl && request.calibrationId && inspection && !invalidFrames && !aborting && !signal.aborted && setup &&
-              completed.status==='inconclusive' && completed.dispose==='verified' &&
+              completed.status===(request.calibrationId==='http-first-store-action'?'violation':'inconclusive') && completed.dispose==='verified' &&
               equalJson(completed.initialState,setup.state) && equalJson(completed.adapter,setup.adapter)){
             copyFinals.set(completed,{attempt,control:request.calibrationId});
             if(request.scenarioId==='http-paired' && request.calibrationId==='http-paired-missing-ticket'){
