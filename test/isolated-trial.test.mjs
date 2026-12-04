@@ -152,3 +152,68 @@ test('direct findings from a completed schedule survive a stalled drain',async t
   assert.ok(reviewed.findings.some(x=>x.code==='FORBIDDEN_EFFECT'&&x.violation));
   assert.ok(reviewed.findings.some(x=>x.code==='DRAIN_INCOMPLETE'&&!x.violation));
 });
+
+test('the owned worker waits for each accepted checkpoint before resuming lifecycle', {timeout:5_000},async t=>{
+  const {spawn}=await import('node:child_process');
+  const {once}=await import('node:events');
+  const {createInterface}=await import('node:readline');
+  const {fileURLToPath}=await import('node:url');
+  const {verifyEntry}=await import('../dist/isolated-trial.js');
+  const {dir,path}=files(t,'');
+  const drained=join(dir,'drained');
+  const disposed=join(dir,'disposed');
+  writeFileSync(path,imports+`
+    import {writeFileSync} from 'node:fs';
+    export default function(){
+      const suite=fixtureSuite();
+      const scenario=suite.scenarios[0];
+      const make=scenario.createFixture;
+      scenario.createFixture=ctx=>{
+        const fixture=make(ctx);
+        return {...fixture,async invoke(operation,obs){
+          const result=await fixture.invoke(operation,obs);
+          if(operation.operationId==='alpha') await fixture.invoke(operation,{...obs,recordIngress(){}});
+          return result;
+        },
+        drain(){writeFileSync(${JSON.stringify(drained)},'done'); return fixture.drain();},
+        dispose(){writeFileSync(${JSON.stringify(disposed)},'done'); return fixture.dispose();}};
+      };
+      return suite;
+    }
+  `);
+  const child=spawn(process.execPath,[fileURLToPath(new URL('../dist/trial-worker.js',import.meta.url))],
+    {stdio:['pipe','ignore','ignore','pipe','pipe'],windowsHide:true});
+  const close=once(child,'close');
+  const abort=()=>child.kill('SIGKILL');
+  t.signal.addEventListener('abort',abort,{once:true});
+  const pipe=child.stdio[4];
+  pipe.on('error',()=>{});
+  child.once('exit',()=>pipe.destroy());
+  const lines=createInterface({input:child.stdio[3]})[Symbol.asyncIterator]();
+  const next=async()=>{
+    const item=await lines.next();
+    assert.equal(item.done,false);
+    return JSON.parse(item.value);
+  };
+  try{
+    child.stdin.end(JSON.stringify({...await verifyEntry(path),attempt:'0'.repeat(36),seed:1,request}));
+    const first=await next();
+    assert.equal(first.stage,'before-drain');
+    await delay(75);
+    assert.equal(existsSync(drained),false);
+    pipe.write(Buffer.from([first.seq]));
+    const second=await next();
+    assert.equal(second.stage,'before-dispose');
+    assert.equal(existsSync(drained),true);
+    await delay(75);
+    assert.equal(existsSync(disposed),false);
+    pipe.write(Buffer.from([second.seq]));
+    assert.equal((await next()).kind,'trial');
+    assert.deepEqual(await close,[0,null]);
+    assert.equal(existsSync(disposed),true);
+  }finally{
+    abort();
+    await close;
+    t.signal.removeEventListener('abort',abort);
+  }
+});

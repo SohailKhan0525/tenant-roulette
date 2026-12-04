@@ -29,8 +29,11 @@ export function workerFraming(
   return {
     get incomplete(){return used!==0;},
     push(chunk){
+      const remaining=maxWireBytes-received;
+      const exceeded=chunk.length>remaining;
+      // Deliver complete frames inside the budget, regardless of OS chunking.
+      if(exceeded) chunk=chunk.subarray(0,remaining);
       received+=chunk.length;
-      if(received>maxWireBytes) throw new WorkerFrameLimit('wire');
       for(let offset=0;offset<chunk.length;){
         const end=chunk.indexOf(10,offset);
         if(end<0){append(chunk.subarray(offset));break;}
@@ -46,6 +49,7 @@ export function workerFraming(
         }
         offset=end+1;
       }
+      if(exceeded) throw new WorkerFrameLimit('wire');
     },
   };
 }

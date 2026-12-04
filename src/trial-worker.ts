@@ -1,5 +1,5 @@
 // Internal worker entry point for one explicitly selected, trusted defensive test fixture.
-import {createWriteStream} from 'node:fs';
+import {createWriteStream,read} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {flushWorkerLogs} from './flush-worker-logs.js';
 import {identifySources} from './identity.js';
@@ -14,6 +14,14 @@ const abort=new AbortController();
 process.once('SIGTERM',()=>abort.abort());
 process.once('SIGINT',()=>abort.abort());
 const channel=createWriteStream('',{fd:3,autoClose:true});
+const awaitAcknowledgment=(expected:number)=>new Promise<void>((resolve,reject)=>{
+  const byte=Buffer.alloc(1);
+  read(4,byte,0,1,null,(error,count)=>{
+    if(error) reject(error);
+    else if(count!==1||byte[0]!==expected) reject(new Error('Invalid checkpoint acknowledgment'));
+    else resolve();
+  });
+});
 channel.once('error',()=>process.exit(1));
 channel.once('close',()=>process.exit(0));
 const portable=(trial:Trial)=>({...trial,responses:[...trial.responses],ingress:[...trial.ingress]});
@@ -60,11 +68,11 @@ async function run():Promise<Record<string,unknown>>{
         const frame=encode({kind:'checkpoint',stage,trial:portable(trial)});
         if(Buffer.byteLength(frame)>profileCaps.workerFrameBytes) return;
         seq++;
-        // Wait only outside the subject callbacks. No callback carries an acknowledgment
-        // or restores subject async context.
+        // Outside subject callbacks, wait until the supervisor accepts the checkpoint.
         await new Promise<void>((resolve,reject)=>{
           channel.write(frame,error=>error?reject(error):resolve());
         });
+        await awaitAcknowledgment(seq);
       });
     const response={kind:'trial',trial:portable(result)};
     return Buffer.byteLength(encode(response))>trialOutputCap(limits)+256?{kind:'limit'}:response;

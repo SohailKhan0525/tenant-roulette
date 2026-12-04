@@ -26,3 +26,16 @@ test('framing caps incomplete records before a delimiter and counts aggregate by
   const c=workerFraming(4,16,2,noop);
   assert.throws(()=>c.push(Buffer.from('a\nb\nc\n')),WorkerFrameLimit);
 });
+
+test('accepted frame prefix at the wire cap is independent of chunk partition',()=>{
+  const source=Buffer.from('first\nsecond\nthird\n');
+  for(let split=0;split<=source.length;split++){
+    const seen=[];
+    const reader=workerFraming(16,13,4,frame=>seen.push(Buffer.from(frame).toString()));
+    assert.throws(()=>{
+      reader.push(source.subarray(0,split));
+      reader.push(source.subarray(split));
+    },error=>error instanceof WorkerFrameLimit && error.budget==='wire');
+    assert.deepEqual(seen,['first','second']);
+  }
+});

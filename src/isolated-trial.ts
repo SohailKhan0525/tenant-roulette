@@ -3,7 +3,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {constants} from 'node:fs';
 import {open,realpath,stat} from 'node:fs/promises';
 import {resolve} from 'node:path';
-import type {Readable} from 'node:stream';
+import type {Readable,Writable} from 'node:stream';
 import {fileURLToPath} from 'node:url';
 import {cloneJson} from './json.js';
 import {profileCaps,resolveLimits} from './limits.js';
@@ -180,8 +180,9 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
       const value=process.env[key];if(value!==undefined) env[key]=value;
     }
     const child=spawn(process.execPath,['--max-old-space-size=256',fileURLToPath(new URL('./trial-worker.js',import.meta.url))],
-      {env,shell:false,stdio:['pipe','pipe','pipe','pipe'],windowsHide:true});
+      {env,shell:false,stdio:['pipe','pipe','pipe','pipe','pipe'],windowsHide:true});
     const resultPipe=child.stdio[3] as Readable;
+    const acknowledgments=child.stdio[4] as Writable;
     const limit=trialOutputCap(request.limits);
     let checkpoint:Trial&{adapter?:AdapterIdentity}|undefined;
     let checkpointStage:TrialCheckpoint|undefined;
@@ -208,7 +209,7 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
       stopped=stop;
       child.kill('SIGKILL');
       closeTimer=setTimeout(()=>{
-        resultPipe.destroy();child.stdin?.destroy();child.stdout?.destroy();child.stderr?.destroy();child.unref();
+        resultPipe.destroy();acknowledgments.destroy();child.stdin?.destroy();child.stdout?.destroy();child.stderr?.destroy();child.unref();
         release();done(recover(stop));
       },300);
     };
@@ -247,6 +248,7 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
             return protocolError();
           checkpoint=candidate;
           checkpointStage=frame.stage;
+          acknowledgments.write(Buffer.from([sequence]));
         }else{
           if(line.length>limit+256) return protocolError();
           final=frame;
@@ -263,6 +265,8 @@ function supervise(encoded:string,request:TrialRequest,signal:AbortSignal,attemp
         invalidFrames=true;checkpoint=undefined;kill(emptyTrial('error','FIXTURE_ERROR'));
       }
     }).on('error',()=>kill(emptyTrial('error','FIXTURE_ERROR')));
+    acknowledgments.on('error',()=>kill(emptyTrial('error','FIXTURE_ERROR')));
+    child.once('exit',()=>acknowledgments.destroy());
     child.once('error',()=>kill(emptyTrial('error','FIXTURE_ERROR')));
     child.once('close',code=>{
       release();
