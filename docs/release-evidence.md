@@ -350,3 +350,21 @@ measured run, not guaranteed throughput or a cross-platform performance claim.
 `node bench/cli-demo.mjs --default` records a comparable attempt. A reduced
 budget regression checks report totals against trials and coverage, while the
 stuck-listener test still exercises watchdog cleanup.
+
+## Shipped calibration example
+
+The CLI executes the packaged `examples/calibration-suite.mjs` in both
+actor directions with the direct adapter and the owned loopback HTTP adapter.
+For each of four scenarios, the included controls compare the normal
+own-record workload with the same workload when a synthetic observation is
+unattributed. Both operations settled in every control. All eight controls
+matched their configured expectations, but missing calibration categories
+left every applicable surface incomplete and the overall result inconclusive.
+
+Reproduce after building: `node dist/cli.js check examples/calibration-suite.mjs --seed 1 --max-schedules 1 --json`.
+Four planned schedules completed on Linux x64 Node 24.22.3, with 20 total
+trials, 40 observed operations, 64 attributed receipts, four intentionally
+incomplete control trials and zero invalid trials. The offline consumer
+test executes the example from inside the installed development tarball.
+The controls are synthetic observations from owned fixtures, not a production
+audit or evidence of full per-surface calibration.

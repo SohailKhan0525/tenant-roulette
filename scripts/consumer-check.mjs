@@ -79,7 +79,7 @@ try {
   assert.equal(new Set(entries).size, entries.length, 'Duplicate paths in tarball inventory.');
   for (const entry of entries) {
     assert(
-      /^(?:package\.json|README\.md|LICENSE|dist\/[\w./-]+\.(?:js(?:\.map)?|d\.ts(?:\.map)?)|schemas\/[\w./-]+\.json|examples\/local-suite\.mjs)$/u.test(entry),
+      /^(?:package\.json|README\.md|LICENSE|dist\/[\w./-]+\.(?:js(?:\.map)?|d\.ts(?:\.map)?)|schemas\/[\w./-]+\.json|examples\/(?:local|calibration)-suite\.mjs)$/u.test(entry),
       `Unexpected packed file: ${entry}`,
     );
     assert(!entry.split('/').includes('..'), `Unsafe packed path: ${entry}`);
@@ -206,6 +206,33 @@ try {
     assert.equal(report.summary.observedOperations,12);
     assert.equal(report.summary.observedReceipts,24);
     assert.equal(report.summary.completedSchedules,2);
+
+    const calibrated=spawnSync(process.execPath,[join(installed,bin),'check',
+      join(installed,'examples','calibration-suite.mjs'),'--seed','1','--max-schedules','1','--json'],
+      {cwd:temp,env,encoding:'utf8',timeout:30000});
+    assert.equal(calibrated.status,4,calibrated.stderr+calibrated.stdout);
+    const result=JSON.parse(calibrated.stdout);
+    assert.equal(result.verdict,'inconclusive');
+    assert.equal(result.completed,false);
+    assert.equal(result.summary.calibrationPassed,false);
+    assert.equal(result.summary.completedSchedules,4);
+    assert.equal(result.details.calibration.length,8);
+    for(const scenario of ['first','second','http-first','http-second']){
+      const controls=result.details.calibration.filter(c=>c.scenarioId===scenario);
+      assert.deepEqual(controls.map(c=>[c.kind,c.status,c.actualVerdict]),[
+        ['healthy','passed','no-violation-observed'],['missing-ticket','passed','inconclusive'],
+      ]);
+      assert.ok(controls[1].actualCodes.includes('UNATTRIBUTED_EFFECT'));
+      for(const control of controls){
+        assert.equal(control.trialIds.length,1);
+        const trial=result.details.trials.find(t=>t.id===control.trialIds[0]);
+        assert.equal(trial.role,'control');
+        assert.equal(trial.operationsSettled,2);
+      }
+      const coverage=result.details.coverage.find(c=>c.scenarioId===scenario);
+      for(const surface of [...coverage.authorityCoverage,...coverage.responseCoverage,...coverage.effectCoverage])
+        assert.equal(surface.status,'incomplete');
+    }
   }
 
   console.log(JSON.stringify({
@@ -214,7 +241,7 @@ try {
     checks: {offlineInstall: true, esm: true, commonJsDynamicImport: true, projectCompilerTypes: true,
       testedTypeScript, controlledSinkStateTypes: true, fixtureExports: true,
       schemaExports: schemas.length, relativeSourceMaps: maps.length, cliBinVersion: true,
-      cliHelp: true, installedExample: true},
+      cliHelp: true, installedExample: true, installedCalibrationExample: true},
   }));
 } finally {
   rmSync(temp, {recursive: true, force: true, maxRetries: 4, retryDelay: 150});
