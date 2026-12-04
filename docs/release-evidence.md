@@ -5,7 +5,7 @@
 | Requirement | State | Evidence |
 |---|---|---|
 | Current Linux tests | passed | 82/82 on Node 24.22.3 x64 with the new setup evidence frame. |
-| Cross-platform development matrix | passed with one documented Windows skip | Run #5 verified all nine combinations for the preceding packed source. The exact 1.0 matrix remains pending. |
+| Cross-platform development matrix | passed with one documented Windows skip | Run #6 verified all nine combinations for the current development package. The exact 1.0 matrix remains pending. |
 | Packed consumer | passed for development | All nine jobs produced the same 86-file archive and installed it offline with scripts off. ESM, CJS dynamic import, types, schemas, CLI and example passed. |
 | Fresh supervised process per trial | passed on Linux | Fresh state, source mismatch, watchdog and cancellation tested. |
 | Owner-approved substitute for historical comparison | passed on Linux | Independent synthetic control, calibration, witness replay and retained observations. No historical exploit attempted. |
@@ -171,7 +171,7 @@ also independently verifies the retained snapshot against the selected world.
 Tests verify both recovery after a worker exits at its first invocation and
 rejection of a snapshot for the wrong expected world. Oversized or unsent setup
 messages are not retained. The new 86-file development archive installed offline
-on Linux. This revision still needs a fresh OS matrix and does not stream
+on Linux. Run #6 verified this revision across the OS matrix. It does not stream
 individual operations or provide durable supervisor recovery.
 
 ## Matched setup-frame overhead
@@ -184,3 +184,9 @@ individual operations or provide durable supervisor recovery.
 | SQLite notes | 65.95 ms | 67.44 ms | +1.24 ms | −0.63 to +2.52 ms |
 
 The interval resamples the 40 within-pair differences 25,000 times and uses empirical 2.5% and 97.5% quantiles (Python Random seed 1). Both intervals include zero. This measurement did not resolve a consistent small effect above fresh-process timing variation on this one host. It excludes computing the expected world digest before a trial and does not measure near-cap snapshots or large schedules.
+
+## GitHub Actions run #6
+
+[Run #6](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47312238494) at private commit `80e28ac551b59654f2f3538c06ceaa95a5b471d3` passed all nine standard jobs. Linux x64 and macOS arm64 passed all 82 tests per job; Windows x64 passed 81 with the intentional POSIX-signal skip. The setup recovery test ran on all nine jobs. All jobs installed their 86-file development package offline and matched the expected SHA-256 `9525ff0e64acddaeb37b4322893e190923929857210af668aa7e7f9e3a3558d1`. This is not an exact 1.0 package result.
+
+Independent application attempts: the pinned Payload example did not install with its frozen lockfile. Official Gitea and Forgejo vendor-signature requests were unavailable, so no binary was executed and no app behavior was inferred. These are separate from the successful maintained-library and author-ownership fixtures above.
