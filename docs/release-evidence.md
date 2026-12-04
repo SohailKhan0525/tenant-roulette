@@ -420,3 +420,34 @@ sinks until that gate can actually be satisfied. Direct independently observed
 violations still report as violations. The 32 shipped synthetic controls
 continue to pass their expectations and the ordinary demo still executes the
 same observable work.
+
+## Controller-owned SQLite acceptance test
+
+A repository-only test verifies the comparison against a control-owned
+read-only connection to a private synthetic SQLite attempt. The controller
+reconciled both own-record writes and their four journal entries, and separately
+detected a known sentinel-cell edit made by the controller after drain. The
+edit is not attributed to either invocation. The fixture rejects missing
+events, missing seals, malformed tapes and foreign, copied or reused attempt
+tokens. This evidence does not enter the package or grant CLI sink coverage:
+the production worker path still does not receive an independently attached
+inspector. The existing fail-closed behavior remains.
+
+## Repeated in-process lifecycle measurements
+
+`node --expose-gc bench/lifecycle-heap.mjs direct` and
+`node --expose-gc bench/lifecycle-heap.mjs loopback` each measured 100 cycles
+after 10 warmups on Linux x64, Node 24.22.3. Each cycle verified six finished
+trials, 12 operations, 24 receipts, two schedules and no incomplete or invalid
+trials. Reports were not retained and samples were taken after explicit GC
+every fifth cycle. The median post-GC heap difference between the last five
+and first five samples was +254696 bytes for direct and +1038504 bytes for
+loopback. Separate 300-cycle runs showed +519584 and +3137248 bytes,
+respectively. No TCP server, socket or timeout resource was present at the
+sample points. RSS also increased; heap allocator behavior and actual
+retention have not been separated. These data do **not** pass the
+no-unexplained-growth gate. Investigation is required.
+[Raw runs](../bench/recorded-lifecycle-linux-node24.json) include timings,
+heap, RSS, and resources for each sampled phase. The benchmark does not
+measure arbitrary user fixture process trees or prove absence of transient
+resource retention.

@@ -3,8 +3,8 @@
 import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
 
-export function createNotesStore(rows, principals){
-  const db=new DatabaseSync(':memory:');
+export function createNotesStore(rows, principals, databasePath = ':memory:'){
+  const db=new DatabaseSync(databasePath);
   try {
     db.exec('CREATE TABLE notes (id TEXT PRIMARY KEY, owner TEXT NOT NULL, body TEXT NOT NULL)');
     const insert=db.prepare('INSERT INTO notes VALUES (?, ?, ?)');
