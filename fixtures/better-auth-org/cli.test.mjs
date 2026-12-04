@@ -1,0 +1,19 @@
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import test from 'node:test';
+
+test('CLI completes both organization directions and reports absent calibration',() => {
+  const result = spawnSync(process.execPath,['dist/cli.js','check','fixtures/better-auth-org/suite.mjs',
+    '--max-schedules','1','--json'],{cwd:new URL('../../',import.meta.url),encoding:'utf8',timeout:60000});
+  assert.ifError(result.error);
+  assert.equal(result.status,4,result.stderr+result.stdout);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.verdict,'inconclusive');
+  assert.equal(report.details.identity.executor,'subprocess');
+  assert.equal(report.summary.calibrationPassed,false);
+  const {durationMs,...counts} = report.summary;
+  assert.deepEqual(counts,{calibrationPassed:false,completedSchedules:2,incompleteTrials:0,
+    invalidTrials:0,observedOperations:12,observedReceipts:24,plannedSchedules:2,trials:6});
+  assert.deepEqual(report.findings.map(f => [f.scenarioId,f.code]),
+    [['protect-alpha','OBSERVER_GAP'],['protect-beta','OBSERVER_GAP']]);
+});

@@ -5,7 +5,7 @@
 | Requirement | State | Evidence |
 |---|---|---|
 | Current Linux tests | passed | 77/77 on Node 24.22.3 x64 for the new CLI cancellation channel. |
-| Cross-platform development matrix | passed with one documented Windows skip | Run #4 verified all nine combinations for the previous packed source. The exact 1.0 matrix remains pending. |
+| Cross-platform development matrix | passed with one documented Windows skip | Run #5 verified all nine combinations for the current packed source. The exact 1.0 matrix remains pending. |
 | Packed consumer | passed for development | All nine jobs produced the same 86-file archive and installed it offline with scripts off. ESM, CJS dynamic import, types, schemas, CLI and example passed. |
 | Fresh supervised process per trial | passed on Linux | Fresh state, source mismatch, watchdog and cancellation tested. |
 | Owner-approved substitute for historical comparison | passed on Linux | Independent synthetic control, calibration, witness replay and retained observations. No historical exploit attempted. |
@@ -94,8 +94,8 @@ window to reap its own active trial process without relying on Windows deliverin
 a catchable SIGTERM. The regression test starts an actual owned trial worker and
 verifies its PID no longer exists after the suite deadline. It passed on Linux.
 The 86-file development archive with the new channel passed the exact-digest
-offline consumer check there. The new test and archive still need macOS and
-Windows verification; arbitrary unmanaged descendants are not covered.
+offline consumer check there. Run #5 verified this test on macOS, Windows and Linux. Arbitrary unmanaged
+descendants are not covered.
 
 
 ## Maintained example: Flaskr author-owned updates
@@ -110,3 +110,32 @@ and returned `inconclusive` because this fixture has no calibration corpus.
 This supports a bounded author-ownership example. It does not establish
 production multi-tenancy, observer-failure equivalence or an application
 security result. Neither Python nor Flask is in the published npm archive.
+
+## GitHub Actions run #5
+
+[Run #5](https://github.com/SohailKhan0525/tenant-roulette/actions/runs/47308644829)
+at `2d884df0d09955838bcc26b17993c56ad4c6b59c` passed all nine GitHub jobs.
+Linux x64 and macOS arm64 passed 77 tests per job; Windows x64 passed 76 with
+one intentional POSIX-signal skip. All platforms used Node 22.23.5, 24.23.0,
+and 26.14.0, installed the 86-file development pack offline, and matched
+SHA-256 `e7fe71edfe838a721e2a2825b9ee2a00ff053098147a8d614385e3a584d606e0`.
+This is not verification of the exact 1.0 artifact.
+
+## Maintained library boundary: Better Auth organizations
+
+The opt-in [Better Auth fixture](../fixtures/better-auth-org/README.md) pins
+MIT-licensed Better Auth `1.7.29`; it invokes the stock organization update
+handler with two distinct real sessions and persisted owner memberships.
+Independent read-only SQLite checks verified stored organization changes and
+unchanged membership relationships. Observer-on and observer-off requests
+gave equivalent ordinary responses and rows. A fixture-only throwing hook
+is counted out of band and does not stop the authorized update.
+
+The isolated CLI runs two paired scenarios, normally completing six trials
+and recording 12 ordinary operations and 24 receipts. It correctly remains
+inconclusive without a calibration corpus. One initial repeat also recorded
+two incomplete trials; no green gate is inferred from the subsequent
+successful repetitions. This is a locally authored fixture against a
+maintained library, not an independently maintained full application. It
+does not establish production coverage or tenant confidentiality and does
+not exercise failing journal writes or concurrency.
